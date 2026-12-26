@@ -1,12 +1,11 @@
 [package]
-name = "safety-tags-adapter"
+name = "safety-tags-example-common"
 version = "0.1.0"
 edition = "2024"
 publish = false
 
 [lib]
 path = "lib.rs"
-proc-macro = true
 
 [dependencies]
 safety-tags = { path = "../.." }

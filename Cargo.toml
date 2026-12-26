@@ -1,5 +1,5 @@
 [workspace]
-members = ["macros", "syntax", "examples/adapter"]
+members = ["macros", "syntax", "examples/common", "examples/kani/adapter", "examples/verus/adapter"]
 exclude = ["legacy", "examples/rapx", "examples/kani"]
 resolver = "3"
 

@@ -45,11 +45,20 @@ dependencies = [
 ]
 
 [[package]]
-name = "safety-tags-adapter"
+name = "safety-tags-example-common"
 version = "0.1.0"
 dependencies = [
  "quote",
  "safety-tags",
+ "syn 2.0.119",
+]
+
+[[package]]
+name = "safety-tags-kani"
+version = "0.1.0"
+dependencies = [
+ "quote",
+ "safety-tags-example-common",
  "syn 2.0.119",
 ]
 
@@ -68,6 +77,15 @@ name = "safety-tags-syntax"
 version = "0.8.83"
 dependencies = [
  "quote",
+ "syn 2.0.119",
+]
+
+[[package]]
+name = "safety-tags-verus"
+version = "0.1.0"
+dependencies = [
+ "quote",
+ "safety-tags-example-common",
  "syn 2.0.119",
 ]
 

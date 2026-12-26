@@ -8,9 +8,9 @@ for tool in "$@"; do
     case "$tool" in
         kani) (cd examples/kani && cargo kani) ;;
         verus)
-            cargo +1.100.1 build --locked -p safety-tags-adapter --target-dir target
+            cargo +1.100.1 build --locked -p safety-tags-verus --target-dir target
             verus --edition=2021 --crate-type lib \
-                --extern safety_tags_adapter=target/debug/libsafety_tags_adapter.so \
+                --extern safety_tags_verus=target/debug/libsafety_tags_verus.so \
                 examples/verus/range.rs ;;
         *) echo "Expected kani or verus" >&2; exit 2 ;;
     esac

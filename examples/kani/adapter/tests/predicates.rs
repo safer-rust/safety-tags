@@ -1,4 +1,4 @@
-#[path = "../../kani/range.rs"]
+#[path = "../../range.rs"]
 mod range;
 
 use range::is_in_bounds;

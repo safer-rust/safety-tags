@@ -12,7 +12,7 @@ checksum = "8f42a60cbdf9a97f5d2305f08a87dc4e09308d1276d28c869c684d7777685682"
 name = "kani-index-example"
 version = "0.1.0"
 dependencies = [
- "safety-tags-adapter",
+ "safety-tags-kani",
 ]
 
 [[package]]
@@ -52,11 +52,20 @@ dependencies = [
 ]
 
 [[package]]
-name = "safety-tags-adapter"
+name = "safety-tags-example-common"
 version = "0.1.0"
 dependencies = [
  "quote",
  "safety-tags",
+ "syn 2.0.119",
+]
+
+[[package]]
+name = "safety-tags-kani"
+version = "0.1.0"
+dependencies = [
+ "quote",
+ "safety-tags-example-common",
  "syn 2.0.119",
 ]
 

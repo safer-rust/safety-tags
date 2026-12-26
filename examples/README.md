@@ -31,7 +31,7 @@ and `result: SOUND`.
 
 ## Kani
 
-`#[safety_tags_adapter::kani_contract]` turns the [function’s safety tags](kani/range.rs)
+[`#[safety_tags_kani::contract]`](kani/adapter/lib.rs) turns the [function’s safety tags](kani/range.rs)
 into two Rust predicates. The [proof harness](kani/proof.rs) chooses arbitrary
 inputs, assumes `is_in_bounds::requires(index, len)`, calls the function and
 asserts `is_in_bounds::ensures(index, len, result)`.
@@ -42,7 +42,7 @@ asserts `is_in_bounds::ensures(index, len, result)`.
 
 ## Verus
 
-`#[safety_tags_adapter::verus_contract]` translates the [same tags](verus/range.rs)
+[`#[safety_tags_verus::contract]`](verus/adapter/lib.rs) translates the [same tags](verus/range.rs)
 into a native `#[verus_spec]`. Verus uses `requires 0 < len` to prove the
 subtraction safe and proves `ensures !result || *index < len`.
 
@@ -53,7 +53,7 @@ release pinned in [CI](../.github/workflows/contracts.yml).
 tests/range_contract.sh verus
 ```
 
-Both macros use the [example adapter](adapter/contract.rs) to bind the tags
+Both macros use the [shared contract code](common/contract.rs) to bind the tags
 and call `Property::check_with` at compile time. It supports only the operands
 used in this example. To see the effect of a tag, change `if return` to
 `if !return` in either target and rerun its verifier. With `index = len = 4`,
