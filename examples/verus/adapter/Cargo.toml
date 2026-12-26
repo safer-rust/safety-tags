@@ -7,6 +7,8 @@ publish = false
 [lib]
 path = "lib.rs"
 proc-macro = true
+test = false
+doctest = false
 
 [dependencies]
 safety-tags-example-common = { path = "../../common" }
