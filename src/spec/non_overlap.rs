@@ -60,7 +60,7 @@ fn pairwise<L: Logic, A>(logic: &L, values: &[A], check: impl Fn(&A, &A) -> L::B
 
 impl NonOverlap {
     /// Checked when the host resolves all members or both pointer extents.
-    pub fn check_with<L: Logic, T, D, R, H: CheckHost<T, D, R, L::Int>>(
+    pub fn check_with<L: Logic, T, D, R, B, H: CheckHost<T, D, R, L::Int, B>>(
         logic: &L,
         host: &H,
         args: &NonOverlapArgs<'_, T, D, R>,

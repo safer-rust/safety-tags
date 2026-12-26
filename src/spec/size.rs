@@ -14,7 +14,7 @@ pub struct SizeSizednessEvidence {
 
 impl Size {
     /// Checked when a host resolves a declared size or sizedness requirement.
-    pub fn check_with<L: Logic, T, D, R, H: CheckHost<T, D, R, L::Int>>(
+    pub fn check_with<L: Logic, T, D, R, B, H: CheckHost<T, D, R, L::Int, B>>(
         logic: &L,
         host: &H,
         args: &SizeArgs<'_, T, D, R>,

@@ -9,7 +9,7 @@ pub struct IndicesInBoundEvidence<I> {
 
 impl IndicesInBound {
     /// Checked when every selection can be enumerated. A partial list is insufficient.
-    pub fn check_with<L: Logic, T, D, R, H: CheckHost<T, D, R, L::Int>>(
+    pub fn check_with<L: Logic, T, D, R, B, H: CheckHost<T, D, R, L::Int, B>>(
         logic: &L,
         host: &H,
         args: &IndicesInBoundArgs<'_, T, D, R>,

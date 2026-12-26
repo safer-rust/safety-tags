@@ -17,7 +17,7 @@ pub struct AlignEvidence<I> {
 
 impl Null {
     /// Checked when the host resolves the address of `p`.
-    pub fn check_with<L: Logic, T, D, R, H: CheckHost<T, D, R, L::Int>>(
+    pub fn check_with<L: Logic, T, D, R, B, H: CheckHost<T, D, R, L::Int, B>>(
         logic: &L,
         host: &H,
         args: &NullArgs<'_, T, D, R>,
@@ -29,7 +29,7 @@ impl Null {
 
 impl NonNull {
     /// Checked when the host resolves the address of `p`.
-    pub fn check_with<L: Logic, T, D, R, H: CheckHost<T, D, R, L::Int>>(
+    pub fn check_with<L: Logic, T, D, R, B, H: CheckHost<T, D, R, L::Int, B>>(
         logic: &L,
         host: &H,
         args: &NonNullArgs<'_, T, D, R>,
@@ -44,7 +44,7 @@ impl NonNull {
 
 impl Align {
     /// Checked when both the address of `p` and the alignment of `T` are known.
-    pub fn check_with<L: Logic, T, D, R, H: CheckHost<T, D, R, L::Int>>(
+    pub fn check_with<L: Logic, T, D, R, B, H: CheckHost<T, D, R, L::Int, B>>(
         logic: &L,
         host: &H,
         args: &AlignArgs<'_, T, D, R>,

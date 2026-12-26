@@ -90,8 +90,8 @@ impl Init {
 
 /// A prefix of initialized elements with established type validity.
 /// All quantities use the same unit.
-pub struct InitEvidence<I> {
-    pub live: bool,
+pub struct InitEvidence<I, B = bool> {
+    pub live: B,
     pub maybe_uninit: bool,
     pub initialized: I,
     pub offset: I,
@@ -99,26 +99,31 @@ pub struct InitEvidence<I> {
 }
 
 impl Init {
-    pub fn check_with<L: Logic, T, D, R, H: super::CheckHost<T, D, R, L::Int>>(
+    pub fn check_with<L: Logic, T, D, R, B, H: super::CheckHost<T, D, R, L::Int, B>>(
         logic: &L,
         host: &H,
         args: &super::InitArgs<'_, T, D, R>,
     ) -> Option<L::Bool>
     where
+        B: Into<super::EvidenceBool<L::Bool>>,
         L::Bool: std::ops::Not<Output = L::Bool>,
     {
         let evidence = match args {
             super::InitArgs::Pointer(args) => host.resolve_init_pointer(args)?,
             super::InitArgs::Elements(args) => host.resolve_init_elements(args)?,
         };
-        if !Self::check_storage(evidence.live, || evidence.maybe_uninit) {
-            return Some(!logic.truth());
-        }
-        Some(Self::check_prefix(
-            logic,
-            &evidence.initialized,
-            &evidence.offset,
-            &evidence.count,
-        ))
+        let storage = if evidence.maybe_uninit {
+            super::EvidenceBool::Known(true)
+        } else {
+            evidence.live.into()
+        };
+        Some(storage.and(logic, || {
+            Self::check_prefix(
+                logic,
+                &evidence.initialized,
+                &evidence.offset,
+                &evidence.count,
+            )
+        }))
     }
 }

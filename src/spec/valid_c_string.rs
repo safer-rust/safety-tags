@@ -121,7 +121,7 @@ pub struct ValidCStringEvidence<I> {
 }
 
 impl ValidCString {
-    pub fn check_with<L: Logic, T, D, R, H: super::CheckHost<T, D, R, L::Int>>(
+    pub fn check_with<L: Logic, T, D, R, B, H: super::CheckHost<T, D, R, L::Int, B>>(
         logic: &L,
         host: &H,
         args: &super::ValidCStringArgs<'_, T, D, R>,

@@ -17,7 +17,7 @@ pub enum IndexInBoundEvidence<I> {
 
 impl IndexInBound {
     /// Checked when a host resolves a declared index and length to a selection.
-    pub fn check_with<L: Logic, T, D, R, H: CheckHost<T, D, R, L::Int>>(
+    pub fn check_with<L: Logic, T, D, R, B, H: CheckHost<T, D, R, L::Int, B>>(
         logic: &L,
         host: &H,
         args: &IndexInBoundArgs<'_, T, D, R>,

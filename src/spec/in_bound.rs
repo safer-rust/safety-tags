@@ -29,7 +29,7 @@ pub type InBoundTypedPointerEvidence<I> = InBoundPointerEvidence<I>;
 
 impl InBound {
     /// Checked when a host resolves the declared pointer or slice operands.
-    pub fn check_with<L: Logic, T, D, R, H: CheckHost<T, D, R, L::Int>>(
+    pub fn check_with<L: Logic, T, D, R, B, H: CheckHost<T, D, R, L::Int, B>>(
         logic: &L,
         host: &H,
         args: &InBoundArgs<'_, T, D, R>,

@@ -377,6 +377,24 @@ comparisons.
 Treat `None` as unresolved. A symbolic condition still needs to be proved
 under the applicable entry premises and current path constraints.
 
+#### Symbolic storage conditions
+
+`CheckHost<T, D, R, I>` accepts concrete booleans by default. If storage
+depends on the execution path, implement
+`CheckHost<T, D, R, I, EvidenceBool<L::Bool>>` for the host.
+Supply `EvidenceBool::Symbolic(condition)` for a pending proof or
+`EvidenceBool::Known(value)` for an established fact. Return `None` when
+the host cannot determine the fact or build a condition.
+
+- `AllocatedEvidence::storage_accepted` must hold together with byte coverage.
+- `InitEvidence::live` must hold unless the slot is `MaybeUninit`. The
+  initialized prefix must cover the access in either case.
+
+The host supplies allocation identity and storage evidence. The Kani and
+Verus index examples only resolve `ValidNum` and `IndexInBound`.
+A memory adapter must also preserve mathematical range arithmetic when
+translating the generated conditions to machine integers.
+
 #### Checking the same function with three verifiers
 
 The [RAPx](examples/rapx/src/lib.rs), [Kani](examples/kani/range.rs) and

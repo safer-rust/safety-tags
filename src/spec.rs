@@ -50,6 +50,7 @@ pub use allocated::AllocatedEvidence as AllocatedElementsEvidence;
 pub use allocated::AllocatedEvidence as AllocatedPointerEvidence;
 pub use allocated::AllocatedEvidence;
 use declare::define_properties;
+pub use helpers::EvidenceBool;
 pub use in_bound::{
     InBoundPointerEvidence, InBoundSliceEvidence, InBoundTypedPointerEvidence, SliceSelection,
 };
@@ -115,9 +116,9 @@ define_properties! {
     Alive(p: Target, lifetime: Lifetime): Precond => check(AliveLifetimeEvidence<I>);
 
     /// A [live allocation](Allocated::check_subrange) covers the requested elements at `p`. A named allocator can be specified with `allocator = name`.
-    Allocated(p: Target): Precond => check(AllocatedPointerEvidence<I>);
-    Allocated(p: Target, T: Ty, n: Expr = 1): Precond => check(AllocatedElementsEvidence<I>);
-    Allocated(p: Target, T: Ty, n: Expr = 1, allocator: Ident): Precond => check(AllocatedAllocatorEvidence<I>);
+    Allocated(p: Target): Precond => check(AllocatedPointerEvidence<I, B>);
+    Allocated(p: Target, T: Ty, n: Expr = 1): Precond => check(AllocatedElementsEvidence<I, B>);
+    Allocated(p: Target, T: Ty, n: Expr = 1, allocator: Ident): Precond => check(AllocatedAllocatorEvidence<I, B>);
 
     /// Raw pointer updates are synchronized or atomic.
     AtomicUpdate(T: Ty): Precond => check(AtomicUpdateEvidence);
@@ -141,8 +142,8 @@ define_properties! {
     IndicesInBound(indices: Target, len: Expr): Precond => check(IndicesInBoundEvidence<I>);
 
     /// The selected elements are initialized and satisfy the type invariant of `T`. See [prefix coverage](Init::check_prefix).
-    Init(p: Target): Precond | Hazard | Option => check(InitPointerEvidence<I>);
-    Init(p: Target, T: Ty, n: Expr = 1): Precond | Hazard | Option => check(InitElementsEvidence<I>);
+    Init(p: Target): Precond | Hazard | Option => check(InitPointerEvidence<I, B>);
+    Init(p: Target, T: Ty, n: Expr = 1): Precond | Hazard | Option => check(InitElementsEvidence<I, B>);
 
     /// The type contains no interior mutability.
     NoInternalMut(T: Ty): Precond => check(NoInternalMutEvidence);

@@ -281,11 +281,12 @@ impl<T: Copy + Eq, D, R> Property<T, D, R> {
     /// Build a condition for an expanded property, preserving conjunctions and alternatives.
     /// Any unresolved atom makes the entire condition unavailable. The host must still
     /// prove the condition under the applicable entry premises and path constraints.
-    pub fn check_with<L, H>(&self, logic: &L, host: &H) -> Option<L::Bool>
+    pub fn check_with<L, H, B>(&self, logic: &L, host: &H) -> Option<L::Bool>
     where
         L: crate::formula::Logic,
         L::Bool: std::ops::Not<Output = L::Bool>,
-        H: crate::spec::CheckHost<T, D, R, L::Int>,
+        H: crate::spec::CheckHost<T, D, R, L::Int, B>,
+        B: Into<crate::spec::EvidenceBool<L::Bool>>,
     {
         match self {
             Self::Atom(_) => {

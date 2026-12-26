@@ -2,7 +2,7 @@ use super::Unreachable;
 use crate::formula::Logic;
 
 impl Unreachable {
-    pub fn check_with<L: Logic, T, D, R, H: super::CheckHost<T, D, R, L::Int>>(
+    pub fn check_with<L: Logic, T, D, R, B, H: super::CheckHost<T, D, R, L::Int, B>>(
         logic: &L,
         _host: &H,
         _args: &super::UnreachableArgs<'_, T, D, R>,

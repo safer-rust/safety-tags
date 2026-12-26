@@ -9,7 +9,7 @@ pub struct UnwrapEvidence<I> {
 
 impl Unwrap {
     /// Checked when the value and the requested variant have known discriminants.
-    pub fn check_with<L: Logic, T, D, R, H: CheckHost<T, D, R, L::Int>>(
+    pub fn check_with<L: Logic, T, D, R, B, H: CheckHost<T, D, R, L::Int, B>>(
         logic: &L,
         host: &H,
         args: &UnwrapArgs<'_, T, D, R>,

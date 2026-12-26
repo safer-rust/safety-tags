@@ -447,3 +447,63 @@ fn external_host_checks_declared_allocation_operands() {
         Some(true)
     );
 }
+
+#[test]
+fn storage_conditions_guard_allocation_and_initialized_prefix() {
+    use safety_tags::spec::{AllocatedPointerArgs, EvidenceBool, InitEvidence, InitPointerArgs};
+
+    struct Storage {
+        live: EvidenceBool<bool>,
+        maybe_uninit: bool,
+        count: i64,
+    }
+
+    impl CheckHost<u8, u8, u8, i64, EvidenceBool<bool>> for Storage {
+        fn resolve_allocated_pointer(
+            &self,
+            _: &AllocatedPointerArgs<'_, u8, u8, u8>,
+        ) -> Option<AllocatedEvidence<i64, EvidenceBool<bool>>> {
+            Some(AllocatedEvidence {
+                storage_accepted: self.live,
+                base: 100,
+                size: 4,
+                address: 100,
+                access_bytes: self.count,
+            })
+        }
+
+        fn resolve_init_pointer(
+            &self,
+            _: &InitPointerArgs<'_, u8, u8, u8>,
+        ) -> Option<InitEvidence<i64, EvidenceBool<bool>>> {
+            Some(InitEvidence {
+                live: self.live,
+                maybe_uninit: self.maybe_uninit,
+                initialized: 4,
+                offset: 0,
+                count: self.count,
+            })
+        }
+    }
+
+    let pointer =
+        |kind| Property::new_atom(kind, vec![PropertyArg::Expr(ContractExpr::Const(100))]);
+    let allocated = pointer(PropertyKind::Allocated);
+    let init = pointer(PropertyKind::Init);
+    for live in [false, true] {
+        for guard in [EvidenceBool::Known(live), EvidenceBool::Symbolic(live)] {
+            for count in [4, 5] {
+                let mut host = Storage {
+                    live: guard,
+                    maybe_uninit: false,
+                    count,
+                };
+                let expected = Some(live && count <= 4);
+                assert_eq!(allocated.check_with(&Concrete, &host), expected);
+                assert_eq!(init.check_with(&Concrete, &host), expected);
+                host.maybe_uninit = true;
+                assert_eq!(init.check_with(&Concrete, &host), Some(count <= 4));
+            }
+        }
+    }
+}

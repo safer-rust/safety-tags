@@ -21,7 +21,7 @@ pub struct AliveLifetimeEvidence<I> {
 
 impl Alive {
     /// Checked at use. An explicit lifetime adds an independent obligation.
-    pub fn check_with<L: Logic, T, D, R, H: CheckHost<T, D, R, L::Int>>(
+    pub fn check_with<L: Logic, T, D, R, B, H: CheckHost<T, D, R, L::Int, B>>(
         logic: &L,
         host: &H,
         args: &AliveArgs<'_, T, D, R>,

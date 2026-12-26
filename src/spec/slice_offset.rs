@@ -20,7 +20,7 @@ pub struct SliceOffsetEvidence<I> {
 
 impl SliceOffset {
     /// Checked when the index is normalized and the result shape is known.
-    pub fn check_with<L: Logic, T, D, R, H: CheckHost<T, D, R, L::Int>>(
+    pub fn check_with<L: Logic, T, D, R, B, H: CheckHost<T, D, R, L::Int, B>>(
         logic: &L,
         host: &H,
         args: &SliceOffsetArgs<'_, T, D, R>,

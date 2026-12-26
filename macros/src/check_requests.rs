@@ -403,7 +403,7 @@ pub(super) fn expand(input: TokenStream) -> Result<TokenStream> {
             views.push(quote! {
                 impl #kind {
                     /// Checked when the host has resolved the declared operands to evidence.
-                    pub fn check_with<L: crate::formula::Logic, T: Copy + Eq, D, R, H: CheckHost<T, D, R, L::Int>>(
+                    pub fn check_with<L: crate::formula::Logic, T: Copy + Eq, D, R, B, H: CheckHost<T, D, R, L::Int, B>>(
                         logic: &L, host: &H, args: &#args_type<'_, T, D, R>,
                     ) -> Option<L::Bool>
                     where L::Bool: std::ops::Not<Output = L::Bool> {
@@ -430,7 +430,8 @@ pub(super) fn expand(input: TokenStream) -> Result<TokenStream> {
 
         /// Resolve source operands into the evidence required by each checked property.
         /// Unimplemented methods leave that property unknown.
-        pub trait CheckHost<T, D, R, I> {
+        /// Use `B = EvidenceBool<L::Bool>` to supply symbolic storage conditions.
+        pub trait CheckHost<T, D, R, I, B = bool> {
             #(#host_methods)*
         }
 
@@ -444,13 +445,14 @@ pub(super) fn expand(input: TokenStream) -> Result<TokenStream> {
             }
 
             /// Returns `None` if evidence or a required logic operation is unavailable.
-            pub fn check_with<L: crate::formula::Logic, H>(
+            pub fn check_with<L: crate::formula::Logic, H, B>(
                 &self,
                 logic: &L,
                 host: &H,
             ) -> Option<L::Bool>
             where
-                H: CheckHost<T, D, R, L::Int>,
+                H: CheckHost<T, D, R, L::Int, B>,
+                B: Into<crate::spec::EvidenceBool<L::Bool>>,
                 T: Eq,
                 L::Bool: std::ops::Not<Output = L::Bool>,
             {

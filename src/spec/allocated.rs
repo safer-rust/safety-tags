@@ -2,8 +2,8 @@ use super::{Allocated, AllocatedArgs, CheckHost, InBound};
 use crate::formula::Logic;
 
 /// Facts a host resolves from the source operands of an `Allocated` contract.
-pub struct AllocatedEvidence<I> {
-    pub storage_accepted: bool,
+pub struct AllocatedEvidence<I, B = bool> {
+    pub storage_accepted: B,
     pub base: I,
     pub size: I,
     pub address: I,
@@ -12,12 +12,13 @@ pub struct AllocatedEvidence<I> {
 
 impl Allocated {
     /// Checked when a host has resolved the declared operands to allocation facts.
-    pub fn check_with<L: Logic, T, D, R, H: CheckHost<T, D, R, L::Int>>(
+    pub fn check_with<L: Logic, T, D, R, B, H: CheckHost<T, D, R, L::Int, B>>(
         logic: &L,
         host: &H,
         args: &AllocatedArgs<'_, T, D, R>,
     ) -> Option<L::Bool>
     where
+        B: Into<super::EvidenceBool<L::Bool>>,
         L::Bool: std::ops::Not<Output = L::Bool>,
     {
         let evidence = match args {
@@ -25,16 +26,16 @@ impl Allocated {
             AllocatedArgs::Elements(args) => host.resolve_allocated_elements(args)?,
             AllocatedArgs::Allocator(args) => host.resolve_allocated_allocator(args)?,
         };
-        if !evidence.storage_accepted {
-            return Some(!logic.truth());
-        }
-        Some(Self::check_subrange(
-            logic,
-            &evidence.base,
-            &evidence.size,
-            &evidence.address,
-            &evidence.access_bytes,
-        ))
+        let storage = evidence.storage_accepted.into();
+        Some(storage.and(logic, || {
+            Self::check_subrange(
+                logic,
+                &evidence.base,
+                &evidence.size,
+                &evidence.address,
+                &evidence.access_bytes,
+            )
+        }))
     }
 
     /// Check storage evidence before checking the access range. A parameter
