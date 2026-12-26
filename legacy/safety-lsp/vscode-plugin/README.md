@@ -6,8 +6,8 @@ This is [safety-tool]'s LSP client for vscode to support features like auto-comp
 
 Its LSP [server] should be separately installed on your own to be available.
 
-[safety-tool]: https://github.com/Artisan-Lab/tag-std
-[server]: https://github.com/Artisan-Lab/tag-std/tree/main/safety-tool/safety-lsp
+[safety-tool]: https://github.com/safer-rust/safety-tags/tree/main/legacy
+[server]: https://github.com/safer-rust/safety-tags/tree/main/legacy/safety-lsp
 
 ![](https://github.com/user-attachments/assets/5c530183-ee86-4c48-aba9-b725c1c257b5)
 

@@ -38,7 +38,7 @@
 ```lua
 vim.lsp.config["safety-lsp"] = {
   -- Command and arguments to start the server.
-  cmd = { "/home/gh-zjp-CN/tag-std/safety-tool/safety-lsp/target/debug/safety-lsp" },
+  cmd = { "/path/to/safety-tags/legacy/target/debug/safety-lsp" },
   -- Environment variables passed to the LSP process on spawn
   cmd_env = { SP_DISABLE_CHECK = 1 },
 

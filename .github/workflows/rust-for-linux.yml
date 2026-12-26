@@ -23,7 +23,7 @@ jobs:
         run: sudo apt-get install libelf-dev
 
       - name: Install safety-tool
-        working-directory: safety-tool
+        working-directory: legacy
         run: |
           rm -f rust-toolchain.toml
           ./gen_rust_toolchain_toml.rs rfl
@@ -61,14 +61,14 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Install toolchain
-        working-directory: safety-tool
+        working-directory: legacy
         run: |
           rm -f rust-toolchain.toml
           ./gen_rust_toolchain_toml.rs rfl
           rustup show
 
       - name: Install rustc internal docs
-        working-directory: safety-tool
+        working-directory: legacy
         run: |
           rustup toolchain list -v
           # Find toolchain path
@@ -85,5 +85,5 @@ jobs:
       - name: Upload rustc AIP docs
         uses: actions/upload-artifact@v4
         with:
-          path: safety-tool/doc
+          path: legacy/doc
           name: rustc-rfl

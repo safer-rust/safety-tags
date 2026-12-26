@@ -1,6 +1,6 @@
 [workspace]
 members = ["macros", "syntax"]
-exclude = ["safety-tool", "demo"]
+exclude = ["legacy", "demo"]
 resolver = "3"
 
 [workspace.package]
@@ -17,7 +17,7 @@ authors.workspace = true
 license.workspace = true
 description = "Safety contract declarations, syntax and verification rules for Rust"
 repository = "https://github.com/safer-rust/safety-tags"
-exclude = ["/demo", "/safety-tool"]
+exclude = ["/demo", "/legacy"]
 
 [dependencies]
 safety-tags-syntax = { path = "syntax", version = "=0.8.83" }

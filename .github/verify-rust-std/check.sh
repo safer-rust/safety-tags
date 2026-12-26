@@ -6,7 +6,7 @@ set -exou pipefail
 export VERIFY_RUST_STD=1
 
 # Install safety-tool
-pushd safety-tool
+pushd legacy
 rm -f rust-toolchain.toml
 ./gen_rust_toolchain_toml.rs std
 

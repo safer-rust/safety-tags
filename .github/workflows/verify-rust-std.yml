@@ -23,7 +23,7 @@ jobs:
           path: target/ci/rapx-verify-rust-std
 
       - name: Install toolchain
-        working-directory: safety-tool
+        working-directory: legacy
         run: |
           rm -f rust-toolchain.toml
           ./gen_rust_toolchain_toml.rs std

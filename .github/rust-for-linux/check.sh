@@ -6,7 +6,7 @@ set -exou pipefail
 
 export SAFETY_TOOL_LOG=info
 export SAFETY_TOOL_LOG_FILE=$PWD/tag-std.log
-export SP_DIR=$PWD/safety-tool/assets/
+export SP_DIR=$PWD/legacy/assets/
 
 export DATA_SQLITE3=$PWD/linux/rust_safety.sqlite3
 KCONFIG=$PWD/linux/kernel/configs/rfl-for-rust-ci.config
@@ -28,11 +28,11 @@ rustup default $RUST_TOOLCHAIN
 # Set up dynamic link path for rustc driver.
 export LD_LIBRARY_PATH=$(rustc --print sysroot)/lib
 
-pushd safety-tool
+pushd legacy
 
 ./gen_rust_toolchain_toml.rs rfl
 
-# Must enter safety-tool folder to respect rust toolchain to compile code.
+# Must enter the legacy folder to respect rust toolchain to compile code.
 cargo install --path . --locked -Frfl
 # This should print `rustc 1.91.0 (f8297e351 2025-10-28)`.
 safety-tool --version

@@ -26,7 +26,7 @@ default to `[]`
 * `desc` supports dynamic string by interpolating variables from arg names: 
   * e.g. for `desc = a {var} c`, and `args = ["var"]`, if user input is `SP(b)`, then 
     `#[doc = "a b c"]` will be emitted through proc-macro and rendered in rustdoc
-  * `sp-core.toml` and `sp-rust-for-linux.toml` under `safety-tool/safety-tool` are examples to show
+  * `sp-core.toml` and `sp-rust-for-linux.toml` under [`legacy/assets`](legacy/assets) are examples to show
   how SPs should be defined.
 * `CARGO_MANIFEST_DIR/safety-tags.toml` or `CARGO_MANIFEST_DIR/safety-tags/` or
   `SP_FILE=/path/to/single/toml` or `SP_DIR=/path/to/toml/foler` is recognized to enable code
