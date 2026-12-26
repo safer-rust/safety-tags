@@ -406,7 +406,8 @@ under the applicable entry premises and current path constraints.
 
 #### Checking the same function with three verifiers
 
-[is_in_bounds.rs](examples/common/is_in_bounds.rs) declares both
+The [RAPx](examples/rapx/src/lib.rs), [Kani](examples/kani/range.rs) and
+[Verus](examples/verus/range.rs) examples each declare both
 `#[safety::requires(ValidNum(len > 0))]` and
 `#[safety::ensures(IndexInBound(index, len) if return)]`.
 RAPx checks the annotated function directly. The [shared adapter](examples/common/mod.rs)

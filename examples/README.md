@@ -1,6 +1,7 @@
 # One index check, three verifiers
 
-All three examples use [the same Rust function](common/is_in_bounds.rs).
+Each example contains the same annotated function. Open the [RAPx](rapx/src/lib.rs),
+[Kani](kani/range.rs) or [Verus](verus/range.rs) source to see it in context.
 
 ```rust
 #[rapx::verify]
@@ -16,15 +17,15 @@ A true return value guarantees `*index < len`. A false return value makes no
 promise. For example, with `len = 4`, returning true for index 4 violates the
 postcondition.
 
-Run the commands below from the repository root. The [example adapter](common/mod.rs)
-parses the two attributes for Kani and Verus and uses `Property::check_with`
+Run the commands below from the repository root. The Kani and Verus examples use `syn::parse_quote!` to pass the annotated
+function to the [example adapter](common/mod.rs). It parses the two attributes and uses `Property::check_with`
 to render both conditions. It supports this function's arguments and boolean
 return guard. Only RAPx reads the tool attributes directly.
 
 ## RAPx
 
-[The RAPx crate](rapx/src/lib.rs) registers the tool namespaces and includes
-the function unchanged. RAPx checks the conditional postcondition on MIR.
+[The RAPx crate](rapx/src/lib.rs) registers the tool namespaces and marks
+the function with `#[rapx::verify]`. RAPx checks the conditional postcondition on MIR.
 It reports `Or | Proved` for `!result || *index < len` and `result: SOUND`.
 
 ```sh

@@ -19,8 +19,7 @@ pub struct Example {
     pub ensures: String,
 }
 
-pub fn example(source: &str) -> Example {
-    let mut function: syn::ItemFn = syn::parse_str(source).unwrap();
+pub fn example(mut function: syn::ItemFn) -> Example {
     let attributes = std::mem::take(&mut function.attrs);
     let clause = |name| {
         let mut clauses = attributes.iter().filter_map(|attr| {

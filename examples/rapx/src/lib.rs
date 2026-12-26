@@ -1,4 +1,9 @@
 #![feature(register_tool)]
 #![register_tool(rapx, safety)]
 
-include!("../../common/is_in_bounds.rs");
+#[rapx::verify]
+#[safety::requires(ValidNum(len > 0))]
+#[safety::ensures(IndexInBound(index, len) if return)]
+pub fn is_in_bounds(index: &usize, len: usize) -> bool {
+    *index <= len - 1
+}
