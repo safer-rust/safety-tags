@@ -1,6 +1,6 @@
 [workspace]
 members = ["macros", "syntax", "examples/common", "examples/kani/adapter", "examples/verus/adapter"]
-exclude = ["legacy", "examples/rapx", "examples/kani"]
+exclude = ["examples/rapx", "examples/kani"]
 resolver = "3"
 
 [workspace.package]
@@ -17,7 +17,7 @@ authors.workspace = true
 license.workspace = true
 description = "Safety contract declarations, syntax and verification rules for Rust"
 repository = "https://github.com/safer-rust/safety-tags"
-exclude = ["/examples/rapx", "/legacy"]
+exclude = ["/examples/rapx"]
 
 [dependencies]
 safety-tags-syntax = { path = "syntax", version = "=0.9.0" }
