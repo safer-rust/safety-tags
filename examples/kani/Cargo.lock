@@ -41,7 +41,7 @@ dependencies = [
 
 [[package]]
 name = "safety-tags"
-version = "0.8.83"
+version = "0.9.0"
 dependencies = [
  "quote",
  "safety-tags-macros",
@@ -71,7 +71,7 @@ dependencies = [
 
 [[package]]
 name = "safety-tags-macros"
-version = "0.8.83"
+version = "0.9.0"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -81,7 +81,7 @@ dependencies = [
 
 [[package]]
 name = "safety-tags-syntax"
-version = "0.8.83"
+version = "0.9.0"
 dependencies = [
  "quote",
  "syn 2.0.119",
