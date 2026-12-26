@@ -1,7 +1,7 @@
 # safety-tags (formerly tag-std)
 
 The `safety-tags` crate provides the contract
-language, [standard library contracts](assets) and shared
+language, [standard library contracts](contracts) and shared
 verification rules. Run `cargo +stable test --workspace --locked` from the
 repository root. The [safety-tool](safety-tool) linter has its own workspace.
 
@@ -47,7 +47,7 @@ its name to snake case, for example [InBound](src/spec/in_bound.rs),
 `NonNull` to address predicates.
 The [logic modules](src/logic) supply operations and evidence
 types that these methods can use with concrete values or symbolic terms.
-[assets](assets) contains the standard library API requirements, trait contracts,
+[contracts](contracts) contains the standard library API requirements, trait contracts,
 type invariants and subsumption rules.
 [src/json.rs](src/json.rs) loads those JSON databases and normalizes arguments.
 [safety-tags-syntax](syntax/src/lib.rs) provides the grammar shared by the

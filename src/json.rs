@@ -130,7 +130,7 @@ pub fn requirements(cleaned_path_name: &str) -> Option<&'static [JsonProperty]> 
 pub fn load_std_contracts_json() -> &'static HashMap<String, Vec<JsonProperty>> {
     static STD_CONTRACTS: OnceLock<HashMap<String, Vec<JsonProperty>>> = OnceLock::new();
     STD_CONTRACTS.get_or_init(|| {
-        serde_json::from_str(include_str!("../assets/std-api-requires.json"))
+        serde_json::from_str(include_str!("../contracts/std-api-requires.json"))
             .expect("failed to parse verify std contracts backup")
     })
 }
@@ -140,7 +140,7 @@ pub fn load_std_contracts_json() -> &'static HashMap<String, Vec<JsonProperty>> 
 pub fn get_std_type_invariants() -> &'static HashMap<String, Vec<JsonProperty>> {
     static TYPE_INVARIANTS: OnceLock<HashMap<String, Vec<JsonProperty>>> = OnceLock::new();
     TYPE_INVARIANTS.get_or_init(|| {
-        serde_json::from_str(include_str!("../assets/std-type-invariants.json"))
+        serde_json::from_str(include_str!("../contracts/std-type-invariants.json"))
             .expect("failed to parse std type invariants")
     })
 }
@@ -149,7 +149,7 @@ pub fn get_std_type_invariants() -> &'static HashMap<String, Vec<JsonProperty>> 
 fn load_std_trait_json() -> &'static HashMap<String, StdTraitContracts> {
     static STD_TRAITS: OnceLock<HashMap<String, StdTraitContracts>> = OnceLock::new();
     STD_TRAITS.get_or_init(|| {
-        serde_json::from_str(include_str!("../assets/std-trait.json"))
+        serde_json::from_str(include_str!("../contracts/std-trait.json"))
             .expect("failed to parse std trait contracts")
     })
 }

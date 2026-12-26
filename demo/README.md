@@ -45,5 +45,5 @@ verus demo/verus/index_in_bound.rs
 ## Regenerating the proofs
 
 The Kani and Verus files are generated from the local
-[contract database](../assets/std-trait.json).
+[contract database](../contracts/std-trait.json).
 Run `./demo/generate.sh` with stable Rust and rustfmt to refresh both files.
