@@ -1,6 +1,8 @@
 [submodule "rapx-verify-rust-std"]
 	path = target-projects/std/rapx-verify-rust-std
+	update = none
 	url = https://github.com/Artisan-Lab/rapx-verify-rust-std.git
 [submodule "tag-asterinas"]
 	path = target-projects/asterinas/tag-asterinas
+	update = none
 	url = https://github.com/Artisan-Lab/tag-asterinas.git

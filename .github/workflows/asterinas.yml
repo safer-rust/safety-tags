@@ -75,7 +75,7 @@ jobs:
         env:
           RUSTDOCFLAGS: -Zunstable-options --generate-link-to-definition
         run: |
-          git submodule update --init target-projects/asterinas/tag-asterinas
+          git submodule update --init --checkout target-projects/asterinas/tag-asterinas
           cd target-projects/asterinas/tag-asterinas/ostd
           cargo doc --no-deps --target x86_64-unknown-none --document-private-items
 
