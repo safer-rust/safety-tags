@@ -28,7 +28,7 @@ jobs:
         ln -s kani-driver "$kani/bin/kani"
         echo "$PWD/$kani/bin" >> "$GITHUB_PATH"
     - name: Verify IndexInBound with Kani
-      run: crates/safety-tags/tests/range_contract.sh kani
+      run: tests/range_contract.sh kani
 
   verus:
     runs-on: ubuntu-26.04
@@ -44,4 +44,4 @@ jobs:
         unzip -q verus.zip
         echo "$PWD/verus-x86-linux" >> "$GITHUB_PATH"
     - name: Verify IndexInBound with Verus
-      run: crates/safety-tags/tests/range_contract.sh verus
+      run: tests/range_contract.sh verus

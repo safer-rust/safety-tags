@@ -2,7 +2,7 @@
 # Regenerate the standalone proofs from the safety-tags contract database.
 set -eu
 cd "$(dirname "$0")"
-manifest=../crates/safety-tags/Cargo.toml
+manifest=../Cargo.toml
 dir=$(mktemp -d)
 trap 'rm -rf "$dir"' EXIT
 for tool in kani verus; do
