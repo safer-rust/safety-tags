@@ -1,24 +1,27 @@
+#![register_tool(safety)]
+
 mod range;
 use range::is_in_bounds;
 use safety_tags::{
     intrinsic::Allocation,
-    spec::{Allocated, Init, NonOverlap},
+    ir::RelOp,
+    spec::{Allocated, IndexInBound, Init, NonOverlap, ValidNum},
 };
 
 #[kani::proof]
 fn check_is_in_bounds() {
     let (value, len): (usize, usize) = kani::any();
     let index = &value;
-    kani::assume(is_in_bounds::requires(index, len));
+    kani::assume(ValidNum::check(RelOp::Gt, len, 0));
     let result = is_in_bounds(index, len);
-    assert!(is_in_bounds::ensures(index, len, result));
+    assert!(!result || IndexInBound::check_index(*index, len));
 }
 
 #[kani::proof]
 fn check_index_predicate() {
     let (index, len, result): (usize, usize, bool) = kani::any();
     let expected = !result || index < len;
-    assert_eq!(is_in_bounds::ensures(&index, len, result), expected);
+    assert_eq!(!result || IndexInBound::check_index(index, len), expected);
 }
 
 fn region(size_bytes: u64) -> impl FnOnce(u64) -> Option<Allocation> {

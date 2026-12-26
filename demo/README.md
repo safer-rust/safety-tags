@@ -29,21 +29,20 @@ and `result: SOUND`.
 (cd demo/rapx && cargo rapx verify --mode targeted)
 ```
 
-The [shared adapter](common/lib.rs) looks up `ValidNum` and `IndexInBound`
-in the catalog and checks that both are Rust predicates. Its translation
-covers the scalar forms in this example. The memory proofs below supply
-their own allocation and initialization facts.
-
 ## Kani
 
-[`#[safety_tags_kani::contract]`](kani/adapter/lib.rs) turns the [function’s safety tags](kani/range.rs)
-into two Rust predicates. The [proof harness](kani/proof.rs) chooses arbitrary
-inputs, assumes `is_in_bounds::requires(index, len)`, calls the function and
-asserts `is_in_bounds::ensures(index, len, result)`.
+The [proof harness](kani/proof.rs) calls the Rust predicates directly.
 
-The generated postcondition calls `IndexInBound::check_index` directly.
+```rust
+kani::assume(ValidNum::check(RelOp::Gt, len, 0));
+let result = is_in_bounds(index, len);
+assert!(!result || IndexInBound::check_index(*index, len));
+```
 
-- `check_index_predicate` proves that the generated postcondition agrees with
+Kani treats the [function's annotations](kani/range.rs) as tool attributes.
+When changing the contract, update the harness to match.
+
+- `check_index_predicate` checks the conditional assertion against
   `!result || index < len` for all inputs.
 - `check_allocation_extent` supplies a symbolic allocation size and byte offset
   to `Allocated::check_bytes` and proves the range check without wrapping.
@@ -80,10 +79,10 @@ release pinned in [CI](../.github/workflows/contracts.yml).
 tests/range_contract.sh verus
 ```
 
-The [shared adapter](common/lib.rs) supports the two forms in this example.
+The [Verus adapter](verus/adapter/contract.rs) supports the two scalar predicates in this example.
 The [index predicate](../src/spec/index_in_bound.rs) supplies a Rust function
 for Kani, an expression for Verus and a symbolic comparison for RAPx.
 
 To see the effect of a tag, change `if return` to
-`if !return` in either target and rerun its verifier. With `index = len = 4`,
+`if !return` in the RAPx or Verus example and rerun its verifier. With `index = len = 4`,
 the function returns false and the changed contract requires `4 < 4`.

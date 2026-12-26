@@ -11,6 +11,6 @@ test = false
 doctest = false
 
 [dependencies]
-safety-tags-example-common = { path = "../../common" }
+safety-tags = { path = "../../.." }
 syn = { version = "2", features = ["full"] }
 quote = "1"

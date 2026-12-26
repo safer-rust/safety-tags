@@ -1,14 +1,14 @@
 use proc_macro::TokenStream;
 use quote::quote;
-use safety_tags_example_common::{Allocated, IndexInBound, Init, NonOverlap, bind};
+use safety_tags::spec::{Allocated, Init, NonOverlap};
+
+mod contract;
 
 /// Attach the same contract to the function as a native Verus specification.
 #[proc_macro_attribute]
 pub fn contract(_: TokenStream, item: TokenStream) -> TokenStream {
-    let (function, requires, ensures) = bind(
-        syn::parse_macro_input!(item as syn::ItemFn),
-        IndexInBound::index_expr,
-    );
+    let (function, requires, ensures) =
+        contract::bind(syn::parse_macro_input!(item as syn::ItemFn));
     quote! {
         #[verus_spec(result => requires #requires, ensures #ensures,)]
         #function

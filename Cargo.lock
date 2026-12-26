@@ -45,24 +45,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "safety-tags-example-common"
-version = "0.1.0"
-dependencies = [
- "quote",
- "safety-tags",
- "syn 2.0.119",
-]
-
-[[package]]
-name = "safety-tags-kani"
-version = "0.1.0"
-dependencies = [
- "quote",
- "safety-tags-example-common",
- "syn 2.0.119",
-]
-
-[[package]]
 name = "safety-tags-macros"
 version = "0.9.0"
 dependencies = [
@@ -85,7 +67,7 @@ name = "safety-tags-verus"
 version = "0.1.0"
 dependencies = [
  "quote",
- "safety-tags-example-common",
+ "safety-tags",
  "syn 2.0.119",
 ]
 

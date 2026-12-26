@@ -1,7 +1,6 @@
 //! Bind the two safety tags used by the index example.
 use quote::ToTokens;
-pub use safety_tags::spec::{Allocated, IndexInBound, Init, NonOverlap};
-use safety_tags::spec::{CheckKind, PropertyKind, find_spec};
+use safety_tags::spec::{CheckKind, IndexInBound, PropertyKind, find_spec};
 use safety_tags::syntax::{self, AttrProperty, Condition};
 use syn::{BinOp, Expr, ItemFn, Lit, parse_quote};
 
@@ -42,7 +41,7 @@ fn scalar_comparison(expr: &Expr) -> bool {
         && matches!(&*test.right, Expr::Lit(lit) if matches!(lit.lit, Lit::Int(_)))
 }
 
-pub fn bind(mut function: ItemFn, check_index: fn(&Expr, &Expr) -> Expr) -> (ItemFn, Expr, Expr) {
+pub(super) fn bind(mut function: ItemFn) -> (ItemFn, Expr, Expr) {
     let pre = take_clause(&mut function, "requires");
     let post = take_clause(&mut function, "ensures");
     let requires = match (predicate(&pre), pre.args.as_slice(), pre.condition) {
@@ -53,7 +52,7 @@ pub fn bind(mut function: ItemFn, check_index: fn(&Expr, &Expr) -> Expr) -> (Ite
         (PropertyKind::IndexInBound, [Expr::Path(index), Expr::Path(len)])
             if index.path.is_ident("index") && len.path.is_ident("len") =>
         {
-            check_index(&parse_quote!(*#index), &parse_quote!(#len))
+            IndexInBound::index_expr(&parse_quote!(*#index), &parse_quote!(#len))
         }
         _ => panic!("expected IndexInBound(index, len)"),
     };

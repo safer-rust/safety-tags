@@ -388,8 +388,9 @@ The [RAPx](../demo/rapx/src/lib.rs), [Kani](../demo/kani/range.rs) and
 [Verus](../demo/verus/range.rs) examples each declare both
 `#[safety::requires(ValidNum(len > 0))]` and
 `#[safety::ensures(IndexInBound(index, len) if return)]`.
-RAPx reads these attributes directly. The [Kani adapter](../demo/kani/adapter/lib.rs)
-calls `IndexInBound::check_index` in the generated postcondition. The
+RAPx reads these attributes directly. The [Kani harness](../demo/kani/proof.rs)
+calls `ValidNum::check` and `IndexInBound::check_index` explicitly. Changes to
+the annotations require a corresponding change to the harness. The
 [Verus adapter](../demo/verus/adapter/lib.rs) inserts the expression from
 `IndexInBound::index_expr` into a native specification. The separate
 [Kani harnesses](../demo/kani/proof.rs) and [Verus proofs](../demo/verus/memory.rs)
