@@ -8,6 +8,7 @@ publish = false
 path = "proof.rs"
 
 [dependencies]
+safety-tags = { path = "../.." }
 safety-tags-kani = { path = "adapter" }
 
 [workspace]

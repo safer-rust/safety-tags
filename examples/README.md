@@ -36,6 +36,23 @@ into two Rust predicates. The [proof harness](kani/proof.rs) chooses arbitrary
 inputs, assumes `is_in_bounds::requires(index, len)`, calls the function and
 asserts `is_in_bounds::ensures(index, len, result)`.
 
+The generated postcondition calls `IndexInBound::check_index` directly.
+
+- `check_index_predicate` proves that the generated postcondition agrees with
+  `!result || index < len` for all inputs.
+- `check_allocation_extent` supplies a symbolic allocation size and byte offset
+  to `Allocated::check_bytes` and proves the range check without wrapping.
+- `check_element_extent` checks that a `u32` count fits in the remaining
+  bytes, including counts whose byte size would overflow.
+- `check_initialized_prefix` checks the requested count against both the
+  slice length and the known initialized prefix, including subrange offsets.
+- `check_non_overlap` compares byte ranges using distances between addresses
+  so the reference calculation never overflows.
+
+These allocation proofs assume accepted storage. A verifier must resolve
+provenance and storage before checking the interval. It returns
+`Some(Allocation::Rejected)` for known invalid storage and `None` when unknown.
+
 ```sh
 (cd examples/kani && cargo kani)
 ```
@@ -43,8 +60,13 @@ asserts `is_in_bounds::ensures(index, len, result)`.
 ## Verus
 
 [`#[safety_tags_verus::contract]`](verus/adapter/lib.rs) translates the [same tags](verus/range.rs)
-into a native `#[verus_spec]`. Verus uses `requires 0 < len` to prove the
+into a native `#[verus_spec]`. Verus uses `requires len > 0` to prove the
 subtraction safe and proves `ensures !result || *index < len`.
+
+The [memory proofs](verus/memory.rs) use mathematical integers to check
+allocation bounds, initialized prefixes and disjointness. Empty byte regions
+never overlap. An empty slice index range strictly inside another range
+still intersects it under the slice index contract.
 
 The Linux script builds the macro with Rust 1.100.1 to match the Verus
 release pinned in [CI](../.github/workflows/contracts.yml).
@@ -53,8 +75,10 @@ release pinned in [CI](../.github/workflows/contracts.yml).
 tests/range_contract.sh verus
 ```
 
-Both macros use the [shared contract code](common/contract.rs) to bind the tags
-and call `Property::check_with` at compile time. It supports only the operands
-used in this example. To see the effect of a tag, change `if return` to
+The [shared adapter](common/lib.rs) supports the two forms in this example.
+The [index predicate](../src/spec/index_in_bound.rs) supplies a Rust function
+for Kani, an expression for Verus and a symbolic comparison for RAPx.
+
+To see the effect of a tag, change `if return` to
 `if !return` in either target and rerun its verifier. With `index = len = 4`,
 the function returns false and the changed contract requires `4 < 4`.

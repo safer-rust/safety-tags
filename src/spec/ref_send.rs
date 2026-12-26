@@ -8,7 +8,7 @@ impl RefSend {
 }
 
 impl<T: Copy + Eq, D, R> super::RefSendArgs<'_, T, D, R> {
-    pub(super) fn check_evidence(&self, evidence: super::RefSendEvidence) -> Option<bool> {
+    pub fn check_evidence(&self, evidence: super::RefSendEvidence) -> Option<bool> {
         RefSend::check(evidence)
     }
 }

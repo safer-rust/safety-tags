@@ -1,5 +1,9 @@
 mod range;
 use range::is_in_bounds;
+use safety_tags::{
+    intrinsic::Allocation,
+    spec::{Allocated, Init, NonOverlap},
+};
 
 #[kani::proof]
 fn check_is_in_bounds() {
@@ -8,4 +12,61 @@ fn check_is_in_bounds() {
     kani::assume(is_in_bounds::requires(index, len));
     let result = is_in_bounds(index, len);
     assert!(is_in_bounds::ensures(index, len, result));
+}
+
+#[kani::proof]
+fn check_index_predicate() {
+    let (index, len, result): (usize, usize, bool) = kani::any();
+    let expected = !result || index < len;
+    assert_eq!(is_in_bounds::ensures(&index, len, result), expected);
+}
+
+fn region(size_bytes: u64) -> impl FnOnce(u64) -> Option<Allocation> {
+    move |offset_bytes| {
+        Some(Allocation::Region {
+            size_bytes,
+            offset_bytes,
+        })
+    }
+}
+
+#[kani::proof]
+fn check_allocation_extent() {
+    let (size, offset, bytes): (u64, u64, u64) = kani::any();
+    let covered = Allocated::check_bytes(offset, bytes, region(size));
+    assert_eq!(covered, Some(offset <= size && bytes <= size - offset));
+}
+
+#[kani::proof]
+fn check_element_extent() {
+    let (size, offset, count): (u64, u64, u64) = kani::any();
+    let width = size_of::<u32>() as u64;
+    let covered = Allocated::check_elements(offset, width, count, region(size));
+    assert_eq!(
+        covered,
+        Some(offset <= size && count <= (size - offset) / width)
+    );
+}
+
+#[kani::proof]
+fn check_initialized_prefix() {
+    let (len, initialized, offset, count): (u64, u64, u64, u64) = kani::any();
+    assert_eq!(
+        Init::check_prefix_bounds(len, count, initialized),
+        count <= len.min(initialized)
+    );
+    assert_eq!(
+        Init::check_elements(initialized, offset, count),
+        offset <= initialized && count <= initialized - offset
+    );
+}
+
+#[kani::proof]
+fn check_non_overlap() {
+    let (a, n, b, m): (u64, u64, u64, u64) = kani::any();
+    let separate = if a <= b { n <= b - a } else { m <= a - b };
+    assert_eq!(
+        NonOverlap::check_bytes(a, n, b, m),
+        n == 0 || m == 0 || separate
+    );
 }

@@ -30,7 +30,7 @@ pub struct ValidTransmuteEvidence {
 }
 
 impl<T: Copy + Eq, D, R> super::ValidTransmuteArgs<'_, T, D, R> {
-    pub(super) fn check_evidence(&self, evidence: ValidTransmuteEvidence) -> Option<bool> {
+    pub fn check_evidence(&self, evidence: ValidTransmuteEvidence) -> Option<bool> {
         ValidTransmute::check(evidence.identical, evidence.source, evidence.destination)
     }
 }

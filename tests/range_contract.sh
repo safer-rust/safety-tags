@@ -9,9 +9,11 @@ for tool in "$@"; do
         kani) (cd examples/kani && cargo kani) ;;
         verus)
             cargo +1.100.1 build --locked -p safety-tags-verus --target-dir target
-            verus --edition=2021 --crate-type lib \
-                --extern safety_tags_verus=target/debug/libsafety_tags_verus.so \
-                examples/verus/range.rs ;;
+            for example in range memory; do
+                verus --edition=2021 --crate-type lib \
+                    --extern safety_tags_verus=target/debug/libsafety_tags_verus.so \
+                    "examples/verus/$example.rs"
+            done ;;
         *) echo "Expected kani or verus" >&2; exit 2 ;;
     esac
 done

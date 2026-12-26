@@ -24,7 +24,7 @@ pub struct TraitEvidence {
 }
 
 impl<T: Copy + Eq, D, R> super::TraitArgs<'_, T, D, R> {
-    pub(super) fn check_evidence(&self, evidence: TraitEvidence) -> Option<bool> {
+    pub fn check_evidence(&self, evidence: TraitEvidence) -> Option<bool> {
         Trait::check(
             self.bound,
             || evidence.copy,

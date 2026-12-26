@@ -277,40 +277,58 @@ pub struct OrProperty<T, D, R> {
     pub origin: Option<ContractOrigin>,
 }
 
-impl<T: Copy + Eq, D, R> Property<T, D, R> {
-    /// Build a condition for an expanded property, preserving conjunctions and alternatives.
-    /// Any unresolved atom makes the entire condition unavailable. The host must still
-    /// prove the condition under the applicable entry premises and path constraints.
-    pub fn check_with<L, H, B>(&self, logic: &L, host: &H) -> Option<L::Bool>
+impl<T: Copy, D, R> Property<T, D, R> {
+    /// Check an expanded contract using ordinary Rust predicates. Each callback
+    /// receives the selected declaration and its typed operands. Return `None`
+    /// for unsupported requests or missing facts, even inside alternatives.
+    pub fn check<'a>(
+        &'a self,
+        check_atom: impl FnMut(crate::spec::CheckRequest<'a, T, D, R>) -> Option<bool>,
+    ) -> Option<bool> {
+        self.check_using(|| true, check_atom)
+    }
+
+    /// Build a symbolic condition from typed operands without a host trait.
+    /// The callback supplies one condition per supported atom. Empty conjunctions
+    /// use `truth()`. Empty disjunctions and `Unreachable` use its negation.
+    pub fn check_using<'a, B>(
+        &'a self,
+        truth: impl Fn() -> B,
+        mut check_atom: impl FnMut(crate::spec::CheckRequest<'a, T, D, R>) -> Option<B>,
+    ) -> Option<B>
     where
-        L: crate::formula::Logic,
-        L::Bool: std::ops::Not<Output = L::Bool>,
-        H: crate::spec::CheckHost<T, D, R, L::Int, B>,
-        B: Into<crate::spec::EvidenceBool<L::Bool>>,
+        B: std::ops::BitAnd<Output = B> + std::ops::BitOr<Output = B> + std::ops::Not<Output = B>,
     {
-        match self {
+        self.fold_checks(&truth, &mut check_atom)
+    }
+
+    fn fold_checks<'a, B>(
+        &'a self,
+        truth: &impl Fn() -> B,
+        check_atom: &mut impl FnMut(crate::spec::CheckRequest<'a, T, D, R>) -> Option<B>,
+    ) -> Option<B>
+    where
+        B: std::ops::BitAnd<Output = B> + std::ops::BitOr<Output = B> + std::ops::Not<Output = B>,
+    {
+        use crate::spec::CheckRequest;
+        let (children, conjunction) = match self {
             Self::Atom(_) => {
-                crate::spec::CheckRequest::from_property(self)?.check_with(logic, host)
-            }
-            Self::And(and) => {
-                let Some((first, rest)) = and.conjuncts.split_first() else {
-                    return Some(logic.truth());
+                return match CheckRequest::from_property(self)? {
+                    CheckRequest::Unreachable(_) => Some(!truth()),
+                    request => check_atom(request),
                 };
-                rest.iter()
-                    .try_fold(first.check_with(logic, host)?, |all, p| {
-                        Some(all & p.check_with(logic, host)?)
-                    })
             }
-            Self::Or(or) => {
-                let Some((first, rest)) = or.disjuncts.split_first() else {
-                    return Some(!logic.truth());
-                };
-                rest.iter()
-                    .try_fold(first.check_with(logic, host)?, |any, p| {
-                        Some(any | p.check_with(logic, host)?)
-                    })
-            }
-        }
+            Self::And(and) => (&and.conjuncts, true),
+            Self::Or(or) => (&or.disjuncts, false),
+        };
+        let Some((first, rest)) = children.split_first() else {
+            return Some(if conjunction { truth() } else { !truth() });
+        };
+        let first = first.fold_checks(truth, check_atom)?;
+        rest.iter().try_fold(first, |acc, child| {
+            let next = child.fold_checks(truth, check_atom)?;
+            Some(if conjunction { acc & next } else { acc | next })
+        })
     }
 }
 

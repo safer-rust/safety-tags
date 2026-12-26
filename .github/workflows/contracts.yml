@@ -27,7 +27,7 @@ jobs:
         ln -s "$(rustc +beta-2026-12-22 --print sysroot)" "$kani/toolchain"
         ln -s kani-driver "$kani/bin/cargo-kani"
         echo "$PWD/$kani/bin" >> "$GITHUB_PATH"
-    - name: Verify IndexInBound with Kani
+    - name: Verify index and memory predicates with Kani
       run: tests/range_contract.sh kani
 
   verus:
@@ -43,5 +43,5 @@ jobs:
         echo 'eadaef1792343e7bb8c220d63411d228d898085f5a66bca79e15754cf443b365  verus.zip' | sha256sum --check
         unzip -q verus.zip
         echo "$PWD/verus-x86-linux" >> "$GITHUB_PATH"
-    - name: Verify IndexInBound with Verus
+    - name: Verify index and memory predicates with Verus
       run: tests/range_contract.sh verus

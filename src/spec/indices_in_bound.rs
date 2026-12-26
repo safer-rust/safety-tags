@@ -1,4 +1,4 @@
-use super::{CheckHost, InBound, IndicesInBound, IndicesInBoundArgs, SliceSelection};
+use super::{InBound, IndicesInBound, SliceSelection};
 use crate::formula::Logic;
 
 /// All selections in the declared array and the length of the indexed slice.
@@ -8,21 +8,11 @@ pub struct IndicesInBoundEvidence<I> {
 }
 
 impl IndicesInBound {
-    /// Checked when every selection can be enumerated. A partial list is insufficient.
-    pub fn check_with<L: Logic, T, D, R, B, H: CheckHost<T, D, R, L::Int, B>>(
-        logic: &L,
-        host: &H,
-        args: &IndicesInBoundArgs<'_, T, D, R>,
-    ) -> Option<L::Bool> {
-        let evidence = host.resolve_indices_in_bound(args)?;
-        Some(
-            evidence
-                .selections
-                .iter()
-                .fold(logic.truth(), |all, selection| {
-                    all & InBound::check_slice(logic, selection, &evidence.len)
-                }),
-        )
+    /// The caller must supply the complete set of normalized selections.
+    pub fn check(selections: &[SliceSelection<usize>], len: usize) -> bool {
+        selections
+            .iter()
+            .all(|index| InBound::check_selection(index, len))
     }
 
     /// Checked when selecting a prefix of the index array.
@@ -33,5 +23,26 @@ impl IndicesInBound {
     /// Checked when validating each index in the selected prefix against the target length.
     pub fn check_member<D: Logic>(d: &D, index: &D::Int, n: &D::Int) -> D::Bool {
         d.at_most(&d.zero(), index) & InBound::check_index(d, index, n)
+    }
+}
+
+impl<T, D, R> super::IndicesInBoundArgs<'_, T, D, R> {
+    /// Checked when every selection can be enumerated. A partial list is insufficient.
+    pub(super) fn condition<L: Logic>(
+        &self,
+        logic: &L,
+        evidence: IndicesInBoundEvidence<L::Int>,
+    ) -> Option<L::Bool>
+    where
+        L::Bool: std::ops::Not<Output = L::Bool>,
+    {
+        Some(
+            evidence
+                .selections
+                .iter()
+                .fold(logic.truth(), |all, selection| {
+                    all & InBound::check_slice(logic, selection, &evidence.len)
+                }),
+        )
     }
 }

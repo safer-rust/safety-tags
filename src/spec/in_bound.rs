@@ -1,4 +1,4 @@
-use super::{CheckHost, InBound, InBoundArgs};
+use super::InBound;
 use crate::formula::Logic;
 
 /// A resolved slice index. Bounds are unsigned and ends are exclusive.
@@ -28,44 +28,23 @@ pub struct InBoundSliceEvidence<I> {
 pub type InBoundTypedPointerEvidence<I> = InBoundPointerEvidence<I>;
 
 impl InBound {
-    /// Checked when a host resolves the declared pointer or slice operands.
-    pub fn check_with<L: Logic, T, D, R, B, H: CheckHost<T, D, R, L::Int, B>>(
-        logic: &L,
-        host: &H,
-        args: &InBoundArgs<'_, T, D, R>,
-    ) -> Option<L::Bool> {
-        Some(match args {
-            InBoundArgs::Pointer(args) => {
-                let InBoundPointerEvidence {
-                    base,
-                    size,
-                    pointer,
-                    extent,
-                    backward,
-                } = host.resolve_in_bound_pointer(args)?;
-                Self::check_within(logic, &base, &size, &pointer, &extent, backward)
-            }
-            InBoundArgs::Slice(args) => {
-                let InBoundSliceEvidence { selection, len } = host.resolve_in_bound_slice(args)?;
-                Self::check_slice(logic, &selection, &len)
-            }
-            InBoundArgs::TypedPointer(args) => {
-                let InBoundTypedPointerEvidence {
-                    base,
-                    size,
-                    pointer,
-                    extent,
-                    backward,
-                } = host.resolve_in_bound_typed_pointer(args)?;
-                Self::check_within(logic, &base, &size, &pointer, &extent, backward)
-            }
-        })
+    /// Check a movement from a known offset in one allocation, in bytes.
+    pub fn check_offset(size: u64, offset: u64, extent: u64, backward: bool) -> bool {
+        if backward {
+            extent <= offset && offset <= size
+        } else {
+            super::Allocated::check_offset_range(size, offset, extent)
+        }
     }
 
-    /// Checked when selecting one element from a slice or index array.
-    /// Slice indices are unsigned.
-    pub fn check_index<D: Logic>(d: &D, i: &D::Int, len: &D::Int) -> D::Bool {
-        d.less(i, len)
+    /// Check a normalized slice selection. A missing upper bound means the slice end.
+    pub fn check_selection(selection: &SliceSelection<usize>, len: usize) -> bool {
+        match *selection {
+            SliceSelection::Element(index) => super::IndexInBound::check_index(index, len),
+            SliceSelection::Range { start, end } => {
+                super::IndexInBound::check_half_open(start, end.unwrap_or(len), len)
+            }
+        }
     }
 
     /// Checked when a slice access specifies a symbolic start and optional count.
@@ -88,21 +67,6 @@ impl InBound {
     /// Checked when an exclusive slice end or byte extent may equal its limit.
     pub fn check_prefix<D: Logic>(d: &D, end: &D::Int, len: &D::Int) -> D::Bool {
         d.at_most(end, len)
-    }
-
-    /// Checked when selecting a half-open range that may be empty.
-    pub fn check_range<D: Logic>(d: &D, start: &D::Int, end: &D::Int, len: &D::Int) -> D::Bool {
-        d.at_most(start, end) & Self::check_prefix(d, end, len)
-    }
-
-    /// Checked when a scalar or inclusive selection must advance past its start.
-    pub fn check_nonempty_range<D: Logic>(
-        d: &D,
-        start: &D::Int,
-        end: &D::Int,
-        len: &D::Int,
-    ) -> D::Bool {
-        d.less(start, end) & Self::check_prefix(d, end, len)
     }
 
     /// Checked when a forward pointer access must fit inside an allocation.
@@ -173,5 +137,69 @@ impl InBound {
         } else {
             Self::check_forward(d, base, end, pointer, extent)
         }
+    }
+}
+
+impl<T, D, R> super::InBoundPointerArgs<'_, T, D, R> {
+    /// Checked when a host resolves the declared pointer or slice operands.
+    pub(super) fn condition<L: Logic>(
+        &self,
+        logic: &L,
+        evidence: InBoundPointerEvidence<L::Int>,
+    ) -> Option<L::Bool>
+    where
+        L::Bool: std::ops::Not<Output = L::Bool>,
+    {
+        let InBoundPointerEvidence {
+            base,
+            size,
+            pointer,
+            extent,
+            backward,
+        } = evidence;
+        Some(InBound::check_within(
+            logic, &base, &size, &pointer, &extent, backward,
+        ))
+    }
+}
+
+impl<T, D, R> super::InBoundTypedPointerArgs<'_, T, D, R> {
+    /// Checked when a host resolves the declared pointer or slice operands.
+    pub(super) fn condition<L: Logic>(
+        &self,
+        logic: &L,
+        evidence: InBoundTypedPointerEvidence<L::Int>,
+    ) -> Option<L::Bool>
+    where
+        L::Bool: std::ops::Not<Output = L::Bool>,
+    {
+        let InBoundPointerEvidence {
+            base,
+            size,
+            pointer,
+            extent,
+            backward,
+        } = evidence;
+        Some(InBound::check_within(
+            logic, &base, &size, &pointer, &extent, backward,
+        ))
+    }
+}
+
+impl<T, D, R> super::InBoundSliceArgs<'_, T, D, R> {
+    /// Checked when a host resolves the declared pointer or slice operands.
+    pub(super) fn condition<L: Logic>(
+        &self,
+        logic: &L,
+        evidence: InBoundSliceEvidence<L::Int>,
+    ) -> Option<L::Bool>
+    where
+        L::Bool: std::ops::Not<Output = L::Bool>,
+    {
+        Some(InBound::check_slice(
+            logic,
+            &evidence.selection,
+            &evidence.len,
+        ))
     }
 }

@@ -1,4 +1,5 @@
-use super::{CheckHost, IndexRange, IndicesDisjoint, NonOverlap, NonOverlapArgs};
+use super::helpers::order_predicates;
+use super::{IndexRange, IndicesDisjoint, NonOverlap, NonOverlapArgs};
 use crate::formula::{Logic, byte_len};
 use crate::ir::{ContractExpr, PropertyArg};
 
@@ -58,51 +59,35 @@ fn pairwise<L: Logic, A>(logic: &L, values: &[A], check: impl Fn(&A, &A) -> L::B
     all
 }
 
+order_predicates! {
+    impl NonOverlap {
+        /// Empty byte intervals never overlap. Endpoints are exclusive and
+        /// wide enough to hold a u64 address plus a u64 byte length.
+        pub const fn check_intervals(a: u128, a_end: u128, b: u128, b_end: u128) -> bool {
+            a_end <= a || b_end <= b || a_end <= b || b_end <= a
+        }
+        => NonOverlap::check_intervals_with, intervals_expr;
+
+        /// Slice indices use strict endpoint comparisons, even for an empty
+        /// range strictly inside another range. Both ends must be known.
+        pub const fn indices_overlap(a: usize, a_end: usize, b: usize, b_end: usize) -> bool {
+            a < b_end && b < a_end
+        }
+        => NonOverlap::indices_overlap_with, indices_overlap_expr;
+    }
+}
+
 impl NonOverlap {
-    /// Checked when the host resolves all members or both pointer extents.
-    pub fn check_with<L: Logic, T, D, R, B, H: CheckHost<T, D, R, L::Int, B>>(
-        logic: &L,
-        host: &H,
-        args: &NonOverlapArgs<'_, T, D, R>,
-    ) -> Option<L::Bool>
-    where
-        L::Bool: std::ops::Not<Output = L::Bool>,
-    {
-        let pair = match args {
-            NonOverlapArgs::Indices(args) => {
-                return Some(match host.resolve_non_overlap_indices(args)? {
-                    NonOverlapIndicesEvidence::Indices(values) => {
-                        pairwise(logic, &values, |a, b| {
-                            IndicesDisjoint::check_ranges(logic, a.endpoints(), b.endpoints())
-                        })
-                    }
-                    NonOverlapIndicesEvidence::References(values) => {
-                        pairwise(logic, &values, |a, b| {
-                            Self::check_regions(logic, &a.0, &a.1, &b.0, &b.1)
-                        })
-                    }
-                });
-            }
-            NonOverlapArgs::Pointers(args) => host.resolve_non_overlap_pointers(args)?,
-            NonOverlapArgs::TypedPointers(args) => host.resolve_non_overlap_typed_pointers(args)?,
-            NonOverlapArgs::Elements(args) => {
-                let evidence = host.resolve_non_overlap_elements(args)?;
-                return Some(Self::check_elements(
-                    logic,
-                    &evidence.left,
-                    &evidence.right,
-                    &evidence.elem_size,
-                    &evidence.count,
-                ));
-            }
-        };
-        Some(Self::check_regions(
-            logic,
-            &pair.left,
-            &pair.elem_size,
-            &pair.right,
-            &pair.elem_size,
-        ))
+    /// Compare two byte regions in the same address space. Allocation
+    /// validity and access permissions are separate obligations.
+    pub fn check_bytes(left: u64, left_bytes: u64, right: u64, right_bytes: u64) -> bool {
+        let (a, b) = (u128::from(left), u128::from(right));
+        Self::check_intervals(
+            a,
+            a + u128::from(left_bytes),
+            b,
+            b + u128::from(right_bytes),
+        )
     }
 
     /// Checked when two byte ranges must be disjoint.
@@ -114,10 +99,13 @@ impl NonOverlap {
         right: &D::Int,
         right_bytes: &D::Int,
     ) -> D::Bool {
-        d.at_most(left_bytes, &d.zero())
-            | d.at_most(right_bytes, &d.zero())
-            | d.at_most(&d.add(left, left_bytes), right)
-            | d.at_most(&d.add(right, right_bytes), left)
+        Self::check_intervals_with(
+            d,
+            left,
+            &d.add(left, left_bytes),
+            right,
+            &d.add(right, right_bytes),
+        )
     }
 
     /// Checked when distinct allocation roots can establish disjointness.
@@ -150,10 +138,91 @@ impl NonOverlap {
         right: (&D::Int, Option<&D::Int>),
     ) -> D::Bool {
         match (left.1, right.1) {
-            (Some(b), Some(e)) => d.less(left.0, e) & d.less(right.0, b),
+            (Some(b), Some(e)) => Self::indices_overlap_with(d, left.0, b, right.0, e),
             (Some(b), None) => d.less(right.0, b),
             (None, Some(e)) => d.less(left.0, e),
             (None, None) => d.truth(),
         }
+    }
+}
+
+impl<T, D, R> super::NonOverlapIndicesArgs<'_, T, D, R> {
+    /// Checked when the host resolves all members or both pointer extents.
+    pub(super) fn condition<L: Logic>(
+        &self,
+        logic: &L,
+        evidence: NonOverlapIndicesEvidence<L::Int>,
+    ) -> Option<L::Bool>
+    where
+        L::Bool: std::ops::Not<Output = L::Bool>,
+    {
+        Some(match evidence {
+            NonOverlapIndicesEvidence::Indices(values) => pairwise(logic, &values, |a, b| {
+                IndicesDisjoint::check_ranges(logic, a.endpoints(), b.endpoints())
+            }),
+            NonOverlapIndicesEvidence::References(values) => pairwise(logic, &values, |a, b| {
+                NonOverlap::check_regions(logic, &a.0, &a.1, &b.0, &b.1)
+            }),
+        })
+    }
+}
+
+impl<T, D, R> super::NonOverlapPointersArgs<'_, T, D, R> {
+    /// Checked when the host resolves all members or both pointer extents.
+    pub(super) fn condition<L: Logic>(
+        &self,
+        logic: &L,
+        evidence: NonOverlapPointersEvidence<L::Int>,
+    ) -> Option<L::Bool>
+    where
+        L::Bool: std::ops::Not<Output = L::Bool>,
+    {
+        Some(NonOverlap::check_regions(
+            logic,
+            &evidence.left,
+            &evidence.elem_size,
+            &evidence.right,
+            &evidence.elem_size,
+        ))
+    }
+}
+
+impl<T, D, R> super::NonOverlapTypedPointersArgs<'_, T, D, R> {
+    /// Checked when the host resolves all members or both pointer extents.
+    pub(super) fn condition<L: Logic>(
+        &self,
+        logic: &L,
+        evidence: NonOverlapTypedPointersEvidence<L::Int>,
+    ) -> Option<L::Bool>
+    where
+        L::Bool: std::ops::Not<Output = L::Bool>,
+    {
+        Some(NonOverlap::check_regions(
+            logic,
+            &evidence.left,
+            &evidence.elem_size,
+            &evidence.right,
+            &evidence.elem_size,
+        ))
+    }
+}
+
+impl<T, D, R> super::NonOverlapElementsArgs<'_, T, D, R> {
+    /// Checked when the host resolves all members or both pointer extents.
+    pub(super) fn condition<L: Logic>(
+        &self,
+        logic: &L,
+        evidence: NonOverlapElementsEvidence<L::Int>,
+    ) -> Option<L::Bool>
+    where
+        L::Bool: std::ops::Not<Output = L::Bool>,
+    {
+        Some(NonOverlap::check_elements(
+            logic,
+            &evidence.left,
+            &evidence.right,
+            &evidence.elem_size,
+            &evidence.count,
+        ))
     }
 }

@@ -94,6 +94,10 @@ macro_rules! define_properties {
 
         $(
             $(#[$doc])*
+            $(
+                #[doc = concat!("\n\n`", stringify!($kind($($params)*)), "`"
+                    $(, " → `", stringify!($evidence), "`")?)]
+            )*
             pub struct $kind;
         )*
 
@@ -110,12 +114,6 @@ macro_rules! define_properties {
         ];
 
         safety_tags_macros::define_check_requests! {
-            concrete_checks [
-                Alias, AtomicUpdate, ContainNoType, NoInternalMut, NoPadding, NoRawPtr,
-                NonVolatile, Opened, Owning, Pinned, PtrFrom, RefSend, SubsliceTransmute,
-                Trait, Typed, UniInternalMut, ValidTransmute,
-            ];
-
             $($kind [$(($($params)*) $([$lowering])?
                 => check $(($evidence))?;)*];)*
         }

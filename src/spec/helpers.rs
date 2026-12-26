@@ -46,3 +46,39 @@ impl<B> EvidenceBool<B> {
         }
     }
 }
+
+/// Emit a concrete Rust predicate, its solver equivalent, and a Rust expression
+/// for tools that require the comparison in their own specification language.
+/// Only total comparisons are supported, so both sides can be evaluated eagerly.
+macro_rules! order_predicates {
+    (impl $concrete:ident { $(
+        $(#[$doc:meta])*
+        pub const fn $name:ident($($arg:ident: $ty:ty),+) -> bool {
+            $($($left:ident $op:tt $right:ident)&&+)||+
+        }
+        => $owner:ident::$symbolic:ident, $expr:ident;
+    )+ }) => { $(
+        impl $concrete {
+            $(#[$doc])*
+            pub const fn $name($($arg: $ty),+) -> bool {
+                $($($left $op $right)&&+)||+
+            }
+
+            /// Substitute side-effect-free operands into the Rust specification.
+            pub fn $expr($($arg: &syn::Expr),+) -> syn::Expr {
+                syn::parse_quote!($($( (#$left) $op (#$right) )&&+)||+)
+            }
+        }
+
+        impl $owner {
+            $(#[$doc])*
+            pub fn $symbolic<D: crate::formula::Logic>(d: &D, $($arg: &D::Int),+) -> D::Bool {
+                $(($(order_predicates!(@compare d, $left $op $right))&+))|+
+            }
+        }
+    )+ };
+    (@compare $d:ident, $a:ident == $b:ident) => { $d.equal($a, $b) };
+    (@compare $d:ident, $a:ident < $b:ident) => { $d.less($a, $b) };
+    (@compare $d:ident, $a:ident <= $b:ident) => { $d.at_most($a, $b) };
+}
+pub(super) use order_predicates;

@@ -1,7 +1,25 @@
+use super::helpers::order_predicates;
 use super::{Allocated, InBound, Init};
 use crate::formula::Logic;
 
+order_predicates! {
+    impl Init {
+        /// The nonnegative element count must fit both the slice and
+        /// the established initialized prefix. Use zero for an absent prefix.
+        pub const fn check_prefix_bounds(len: u64, count: u64, initialized: u64) -> bool {
+            count <= len && count <= initialized
+        }
+        => Init::check_prefix_bounds_with, prefix_bounds_expr;
+    }
+}
+
 impl Init {
+    /// Check a subrange of a known initialized prefix, in elements.
+    /// The caller establishes storage validity and the element type.
+    pub fn check_elements(initialized: u64, offset: u64, count: u64) -> bool {
+        Allocated::check_offset_range(initialized, offset, count)
+    }
+
     /// Checked before proving initialization of a tracked allocation.
     /// A non-live allocation proceeds only when it denotes a `MaybeUninit` slot;
     /// this check alone does not establish initialized contents.
@@ -35,11 +53,9 @@ impl Init {
         count: &D::Int,
         prefix: Option<&D::Int>,
     ) -> D::Bool {
-        Self::check_prefix_len(d, len, count)
-            & match prefix {
-                Some(initialized) => d.at_most(count, initialized),
-                None => d.equal(count, &d.zero()),
-            }
+        let zero = d.zero();
+        d.at_most(&zero, count)
+            & Self::check_prefix_bounds_with(d, len, count, prefix.unwrap_or(&zero))
     }
 
     /// Checked when a copied byte prefix is used as initialization evidence.
@@ -98,32 +114,19 @@ pub struct InitEvidence<I, B = bool> {
     pub count: I,
 }
 
-impl Init {
-    pub fn check_with<L: Logic, T, D, R, B, H: super::CheckHost<T, D, R, L::Int, B>>(
-        logic: &L,
-        host: &H,
-        args: &super::InitArgs<'_, T, D, R>,
-    ) -> Option<L::Bool>
+impl<I, B> InitEvidence<I, B> {
+    pub(super) fn condition<L: Logic<Int = I>>(self, logic: &L) -> Option<L::Bool>
     where
         B: Into<super::EvidenceBool<L::Bool>>,
         L::Bool: std::ops::Not<Output = L::Bool>,
     {
-        let evidence = match args {
-            super::InitArgs::Pointer(args) => host.resolve_init_pointer(args)?,
-            super::InitArgs::Elements(args) => host.resolve_init_elements(args)?,
-        };
-        let storage = if evidence.maybe_uninit {
+        let storage = if self.maybe_uninit {
             super::EvidenceBool::Known(true)
         } else {
-            evidence.live.into()
+            self.live.into()
         };
         Some(storage.and(logic, || {
-            Self::check_prefix(
-                logic,
-                &evidence.initialized,
-                &evidence.offset,
-                &evidence.count,
-            )
+            Init::check_prefix(logic, &self.initialized, &self.offset, &self.count)
         }))
     }
 }

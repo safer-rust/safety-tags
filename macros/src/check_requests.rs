@@ -94,17 +94,12 @@ impl Parse for Form {
     }
 }
 
-mod keyword {
-    syn::custom_keyword!(concrete_checks);
-}
-
 struct Declaration {
     kind: Ident,
     forms: Vec<Form>,
 }
 
 struct Catalog {
-    concrete_checks: std::collections::BTreeSet<Ident>,
     declarations: Vec<Declaration>,
 }
 
@@ -187,14 +182,6 @@ fn parse_check(input: ParseStream<'_>) -> Result<()> {
 
 impl Parse for Catalog {
     fn parse(input: ParseStream<'_>) -> Result<Self> {
-        input.parse::<keyword::concrete_checks>()?;
-        let checks;
-        bracketed!(checks in input);
-        let concrete_checks = checks
-            .parse_terminated(Ident::parse, Token![,])?
-            .into_iter()
-            .collect();
-        input.parse::<Token![;]>()?;
         let mut declarations = Vec::new();
         while !input.is_empty() {
             let kind: Ident = input.parse()?;
@@ -209,34 +196,64 @@ impl Parse for Catalog {
                 declarations.push(Declaration { kind, forms });
             }
         }
-        Ok(Self {
-            concrete_checks,
-            declarations,
-        })
+        Ok(Self { declarations })
     }
 }
 
-fn resolver(name: &Ident) -> Ident {
-    let mut method = String::from("resolve");
-    for ch in name.to_string().chars() {
-        if ch.is_uppercase() {
-            method.push('_');
-        }
-        method.extend(ch.to_lowercase());
+fn has_parameter(ty: &syn::Type, name: &str) -> bool {
+    if let syn::Type::Group(g) = ty {
+        return has_parameter(&g.elem, name);
     }
-    format_ident!("{method}")
+    let syn::Type::Path(path) = ty else {
+        return false;
+    };
+    path.path.segments.iter().any(|segment| {
+        let syn::PathArguments::AngleBracketed(args) = &segment.arguments else { return false };
+        args.args.iter().any(|arg| matches!(arg, syn::GenericArgument::Type(syn::Type::Path(p)) if p.path.is_ident(name)))
+    })
+}
+
+/// The catalog uses I for integer terms and B for storage guards.
+fn symbolic_check(view: &Ident, evidence: &syn::Type) -> TokenStream {
+    let (generics, body) = if has_parameter(evidence, "B") {
+        (
+            quote!(I, L: crate::formula::Logic<Int=I>, B: Into<EvidenceBool<L::Bool>>),
+            quote!(evidence.condition(logic)),
+        )
+    } else if has_parameter(evidence, "I") {
+        (
+            quote!(I, L: crate::formula::Logic<Int=I>),
+            quote!(self.condition(logic, evidence)),
+        )
+    } else {
+        (
+            quote!(L: crate::formula::Logic),
+            quote! {
+                let holds = self.check_evidence(evidence)?;
+                Some(if holds { logic.truth() } else { !logic.truth() })
+            },
+        )
+    };
+    let bounds = (!has_parameter(evidence, "I")).then(|| quote!(T: Copy + Eq,));
+    quote! {
+        impl<T, D, R> #view<'_, T, D, R> {
+            /// Build a condition from the evidence declared by this signature.
+            pub fn check_symbolic<#generics>(&self, logic: &L, evidence: #evidence)
+                -> Option<L::Bool>
+            where #bounds L::Bool: std::ops::Not<Output=L::Bool> {
+                #body
+            }
+        }
+    }
 }
 
 pub(super) fn expand(input: TokenStream) -> Result<TokenStream> {
-    let mut catalog: Catalog = syn::parse2(input)?;
+    let catalog: Catalog = syn::parse2(input)?;
     let mut views = Vec::new();
     let mut variants = Vec::new();
     let mut routes = Vec::new();
-    let mut host_methods = Vec::new();
-    let mut checks = Vec::new();
 
     for Declaration { kind, forms } in catalog.declarations {
-        let concrete_checks = catalog.concrete_checks.remove(&kind);
         let args_type = format_ident!("{}Args", kind);
         let mut groups = BTreeMap::<_, Vec<_>>::new();
         for (index, form) in forms.iter().enumerate() {
@@ -255,7 +272,6 @@ pub(super) fn expand(input: TokenStream) -> Result<TokenStream> {
         }
         let mut form_variants = Vec::new();
         let mut form_routes = Vec::new();
-        let mut concrete_routes = Vec::new();
         for (view, group) in groups {
             let view = view.as_ref();
             let name = match view {
@@ -263,7 +279,6 @@ pub(super) fn expand(input: TokenStream) -> Result<TokenStream> {
                 None => kind.clone(),
             };
             let view_type = format_ident!("{name}Args");
-            let method = resolver(&name);
             let forms: Vec<_> = group.iter().map(|(_, form)| *form).collect();
             let canonical = forms.iter().max_by_key(|form| form.params.len()).unwrap();
             let evidence = &canonical.evidence;
@@ -277,15 +292,13 @@ pub(super) fn expand(input: TokenStream) -> Result<TokenStream> {
                 ));
             }
             if let Some(evidence) = evidence {
-                host_methods.push(quote! {
-                    fn #method(&self, _args: &#view_type<'_, T, D, R>) -> Option<#evidence> {
-                        None
-                    }
-                });
+                views.push(symbolic_check(&view_type, evidence));
             }
             if let Some(view) = view {
-                form_variants.push(quote!(#view(#view_type<'a, T, D, R>)));
-                concrete_routes.push(quote!(#args_type::#view(form) => host.#method(form)?));
+                form_variants.push(quote! {
+                    #[doc = concat!("See [`", stringify!(#view_type), "::check_symbolic`].")]
+                    #view(#view_type<'a, T, D, R>)
+                });
             }
             let mut fields = Vec::new();
             let mut bindings = Vec::new();
@@ -353,6 +366,7 @@ pub(super) fn expand(input: TokenStream) -> Result<TokenStream> {
                 }
             }
             views.push(quote! {
+                #[doc = concat!("Bound operands for [`", stringify!(#kind), "`].")]
                 pub struct #view_type<'a, T, D, R> {
                     #(#fields,)*
                 }
@@ -372,6 +386,7 @@ pub(super) fn expand(input: TokenStream) -> Result<TokenStream> {
         }
         if named_views {
             views.push(quote! {
+                #[doc = concat!("Selected signature of [`", stringify!(#kind), "`].")]
                 pub enum #args_type<'a, T, D, R> {
                     #(#form_variants,)*
                 }
@@ -393,49 +408,20 @@ pub(super) fn expand(input: TokenStream) -> Result<TokenStream> {
         routes.push(quote! {
             PropertyKind::#kind => Some(Self::#kind(#args_type::from_property(property)?))
         });
-        if concrete_checks {
-            let resolve = if named_views {
-                quote!(match args { #(#concrete_routes,)* })
-            } else {
-                let method = resolver(&kind);
-                quote!(host.#method(args)?)
-            };
-            views.push(quote! {
-                impl #kind {
-                    /// Checked when the host has resolved the declared operands to evidence.
-                    pub fn check_with<L: crate::formula::Logic, T: Copy + Eq, D, R, B, H: CheckHost<T, D, R, L::Int, B>>(
-                        logic: &L, host: &H, args: &#args_type<'_, T, D, R>,
-                    ) -> Option<L::Bool>
-                    where L::Bool: std::ops::Not<Output = L::Bool> {
-                        let holds = args.check_evidence(#resolve)?;
-                        Some(if holds { logic.truth() } else { !logic.truth() })
-                    }
-                }
-            });
-        }
-        checks.push(quote!(Self::#kind(args) => #kind::check_with(logic, host, args)));
-    }
-
-    if let Some(tag) = catalog.concrete_checks.first() {
-        return Err(syn::Error::new(tag.span(), "unknown checked property"));
     }
 
     Ok(quote! {
         #(#views)*
 
-        /// Typed entry point for declared properties with a check protocol.
+        /// Bound operands for one atom of an expanded property.
+        /// Use [`crate::ir::Property::check`] for Rust predicates or
+        /// [`crate::ir::Property::check_using`] to combine symbolic conditions.
         pub enum CheckRequest<'a, T, D, R> {
             #(#variants,)*
         }
 
-        /// Resolve source operands into the evidence required by each checked property.
-        /// Unimplemented methods leave that property unknown.
-        /// Use `B = EvidenceBool<L::Bool>` to supply symbolic storage conditions.
-        pub trait CheckHost<T, D, R, I, B = bool> {
-            #(#host_methods)*
-        }
-
         impl<'a, T: Copy, D, R> CheckRequest<'a, T, D, R> {
+            /// Return `None` for compound properties, unsupported tags or invalid operands.
             pub fn from_property(property: &'a crate::ir::Property<T, D, R>) -> Option<Self> {
                 let crate::ir::Property::Atom(atom) = property else { return None };
                 match atom.kind {
@@ -444,22 +430,6 @@ pub(super) fn expand(input: TokenStream) -> Result<TokenStream> {
                 }
             }
 
-            /// Returns `None` if evidence or a required logic operation is unavailable.
-            pub fn check_with<L: crate::formula::Logic, H, B>(
-                &self,
-                logic: &L,
-                host: &H,
-            ) -> Option<L::Bool>
-            where
-                H: CheckHost<T, D, R, L::Int, B>,
-                B: Into<crate::spec::EvidenceBool<L::Bool>>,
-                T: Eq,
-                L::Bool: std::ops::Not<Output = L::Bool>,
-            {
-                match self {
-                    #(#checks,)*
-                }
-            }
         }
     })
 }

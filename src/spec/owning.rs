@@ -42,13 +42,31 @@ pub struct OwningEvidence {
     pub competing_owner: bool,
 }
 
-impl<T: Copy + Eq, D, R> super::OwningArgs<'_, T, D, R> {
-    pub(super) fn check_evidence(&self, evidence: OwningEvidence) -> Option<bool> {
+impl OwningEvidence {
+    fn check(self) -> Option<bool> {
         Owning::check(
-            evidence.dead,
-            || evidence.elements_own_pointees,
-            || (evidence.ownership, evidence.competing_owner),
+            self.dead,
+            || self.elements_own_pointees,
+            || (self.ownership, self.competing_owner),
         )
+    }
+}
+
+impl<T, D, R> super::OwningPointerArgs<'_, T, D, R> {
+    pub fn check_evidence(&self, evidence: OwningEvidence) -> Option<bool> {
+        evidence.check()
+    }
+}
+
+impl<T, D, R> super::OwningTypedPointerArgs<'_, T, D, R> {
+    pub fn check_evidence(&self, evidence: OwningEvidence) -> Option<bool> {
+        evidence.check()
+    }
+}
+
+impl<T, D, R> super::OwningElementsArgs<'_, T, D, R> {
+    pub fn check_evidence(&self, evidence: OwningEvidence) -> Option<bool> {
+        evidence.check()
     }
 }
 

@@ -1,0 +1,741 @@
+use safety_tags::{
+    PropertyKind,
+    formula::Logic,
+    ir::{ContractExpr, Property, PropertyArg},
+    spec::{
+        Allocated, AllocatedArgs, AllocatedEvidence, CheckRequest, InBoundArgs,
+        InBoundPointerEvidence, InBoundSliceArgs, InBoundSliceEvidence, IndexInBound,
+        IndexInBoundEvidence, SizeArgs, SizeBytesEvidence, SizeSizednessEvidence, SliceSelection,
+    },
+};
+
+struct Concrete;
+
+impl safety_tags::strings::ByteLogic for Concrete {
+    fn byte(&self, value: u8) -> i64 {
+        value.into()
+    }
+    fn choose(&self, test: &bool, yes: &i64, no: &i64) -> i64 {
+        if *test { *yes } else { *no }
+    }
+}
+
+impl Logic for Concrete {
+    type Int = i64;
+    type Bool = bool;
+
+    fn constant(&self, value: u64) -> Option<i64> {
+        value.try_into().ok()
+    }
+    fn remainder(&self, address: &i64, alignment: &i64) -> Option<i64> {
+        address.checked_rem(*alignment)
+    }
+    fn utf8_valid(&self, bytes: &[i64]) -> Option<Self::Bool> {
+        Some(safety_tags::strings::valid_utf8(self, bytes))
+    }
+    fn zero(&self) -> i64 {
+        0
+    }
+    fn truth(&self) -> bool {
+        true
+    }
+    fn add(&self, a: &i64, b: &i64) -> i64 {
+        a + b
+    }
+    fn sub(&self, a: &i64, b: &i64) -> i64 {
+        a - b
+    }
+    fn mul(&self, a: &i64, b: &i64) -> i64 {
+        a * b
+    }
+    fn equal(&self, a: &i64, b: &i64) -> bool {
+        a == b
+    }
+    fn less(&self, a: &i64, b: &i64) -> bool {
+        a < b
+    }
+    fn at_most(&self, a: &i64, b: &i64) -> bool {
+        a <= b
+    }
+}
+
+#[test]
+fn declared_index_operands_bind_by_name() {
+    let contract = Property::<u8, u8, u8>::new_atom(
+        PropertyKind::IndexInBound,
+        vec![
+            PropertyArg::Expr(ContractExpr::Const(2)),
+            PropertyArg::Expr(ContractExpr::Const(4)),
+        ],
+    );
+    let request = CheckRequest::from_property(&contract).unwrap();
+    let CheckRequest::IndexInBound(args) = &request else {
+        panic!("expected IndexInBound request");
+    };
+    assert_eq!(args.index.expr(), Some(&ContractExpr::Const(2)));
+    assert_eq!(args.len, &ContractExpr::Const(4));
+    assert!(IndexInBound::check_range(&Concrete, &2, &3, &4, false));
+    assert_eq!(check(request), Some(true));
+}
+
+#[test]
+fn expanded_properties_preserve_alternatives_and_missing_evidence() {
+    type Prop = Property<u8, u8, u8>;
+    let index = |i| {
+        Prop::new_atom(
+            PropertyKind::IndexInBound,
+            vec![
+                PropertyArg::Expr(ContractExpr::Const(i)),
+                PropertyArg::Expr(ContractExpr::Const(4)),
+            ],
+        )
+    };
+    let verify = |p: Prop| {
+        let direct = p.check(|atom| {
+            let CheckRequest::IndexInBound(args) = atom else {
+                return None;
+            };
+            let ContractExpr::Const(i) = args.index.expr()? else {
+                return None;
+            };
+            let ContractExpr::Const(n) = args.len else {
+                return None;
+            };
+            Some(IndexInBound::check_index(
+                (*i).try_into().ok()?,
+                (*n).try_into().ok()?,
+            ))
+        });
+        assert_eq!(direct, p.check_using(|| true, check));
+        direct
+    };
+    assert_eq!(
+        verify(Prop::new_simple(PropertyKind::Unreachable)),
+        Some(false)
+    );
+    assert_eq!(verify(Prop::new_simple(PropertyKind::IndexInBound)), None);
+    let unsupported = Prop::new_atom(
+        PropertyKind::NonNull,
+        vec![PropertyArg::Expr(ContractExpr::Const(42))],
+    );
+    assert_eq!(verify(Prop::new_or(vec![index(0), unsupported])), None);
+    let both = Prop::new_and(vec![index(0), index(4)]);
+    assert_eq!(verify(both.clone()), Some(false));
+    assert_eq!(verify(Prop::new_or(vec![both, index(3)])), Some(true));
+    assert_eq!(verify(Prop::new_and(vec![])), Some(true));
+    assert_eq!(verify(Prop::new_or(vec![])), Some(false));
+
+    let missing = Prop::new_simple(PropertyKind::Owning);
+    assert_eq!(verify(Prop::new_or(vec![index(0), missing.clone()])), None);
+    assert_eq!(verify(Prop::new_and(vec![index(4), missing])), None);
+}
+
+fn number(expr: &ContractExpr<u8, u8>) -> Option<i64> {
+    let ContractExpr::Const(value) = expr else {
+        return None;
+    };
+    (*value).try_into().ok()
+}
+
+fn extent(ty: u8, count: Option<&ContractExpr<u8, u8>>, default: u64) -> Option<i64> {
+    let count = match count {
+        Some(expr) => number(expr)?,
+        None => default.try_into().ok()?,
+    };
+    count.checked_mul(ty.into())
+}
+
+fn range(
+    p: &PropertyArg<u8, u8, u8>,
+    ty: u8,
+    n: Option<&ContractExpr<u8, u8>>,
+    default: u64,
+) -> Option<AllocatedEvidence<i64>> {
+    Some(AllocatedEvidence {
+        storage_accepted: true,
+        base: 100,
+        size: 16,
+        address: number(p.expr()?)?,
+        access_bytes: extent(ty, n, default)?,
+    })
+}
+
+fn check(request: CheckRequest<'_, u8, u8, u8>) -> Option<bool> {
+    let pointer = |pointer, extent| InBoundPointerEvidence {
+        base: 100,
+        size: 16,
+        pointer,
+        extent,
+        backward: false,
+    };
+    match request {
+        CheckRequest::IndexInBound(args) => args.check_symbolic(
+            &Concrete,
+            IndexInBoundEvidence::Element {
+                index: number(args.index.expr()?)?,
+                len: number(args.len)?,
+            },
+        ),
+        CheckRequest::Size(SizeArgs::Sizedness(args)) => args.check_symbolic(
+            &Concrete,
+            SizeSizednessEvidence {
+                bytes: Some(args.t.into()),
+                dynamically_sized: false,
+            },
+        ),
+        CheckRequest::Size(SizeArgs::Bytes(args)) => args.check_symbolic(
+            &Concrete,
+            SizeBytesEvidence {
+                actual: args.t.into(),
+                expected: number(args.bytes)?,
+            },
+        ),
+        CheckRequest::InBound(InBoundArgs::Pointer(args)) => {
+            args.check_symbolic(&Concrete, pointer(number(args.p.expr()?)?, 1))
+        }
+        CheckRequest::InBound(InBoundArgs::TypedPointer(args)) => {
+            let bytes = extent(args.t, args.count, args.count_default)?;
+            args.check_symbolic(&Concrete, pointer(number(args.p.expr()?)?, bytes))
+        }
+        CheckRequest::InBound(InBoundArgs::Slice(args)) if number(args.slice)? == 100 => args
+            .check_symbolic(
+                &Concrete,
+                InBoundSliceEvidence {
+                    selection: SliceSelection::Element(number(args.index)?),
+                    len: 4,
+                },
+            ),
+        CheckRequest::Allocated(AllocatedArgs::Elements(args)) => {
+            args.check_symbolic(&Concrete, range(args.p, args.t, args.n, args.n_default)?)
+        }
+        CheckRequest::Allocated(AllocatedArgs::Allocator(args)) if args.allocator == "Global" => {
+            args.check_symbolic(&Concrete, range(args.p, args.t, args.n, args.n_default)?)
+        }
+        _ => None,
+    }
+}
+
+#[test]
+fn size_signatures_generate_distinct_variants() {
+    for (arg, expected) in [
+        (PropertyArg::Ident("sized".into()), true),
+        (PropertyArg::Expr(ContractExpr::Const(4)), true),
+        (PropertyArg::Expr(ContractExpr::Const(8)), false),
+    ] {
+        let property =
+            Property::<u8, u8, u8>::new_atom(PropertyKind::Size, vec![PropertyArg::Ty(4), arg]);
+        let request = CheckRequest::from_property(&property).unwrap();
+        assert_eq!(check(request), Some(expected));
+    }
+
+    let mut wrong_form = Property::<u8, u8, u8>::new_atom(
+        PropertyKind::Size,
+        vec![
+            PropertyArg::Ty(4),
+            PropertyArg::Expr(ContractExpr::Const(4)),
+        ],
+    );
+    let Property::Atom(atom) = &mut wrong_form else {
+        unreachable!()
+    };
+    atom.declared_form = Some(0);
+    assert!(CheckRequest::from_property(&wrong_form).is_none());
+}
+
+#[test]
+fn inbound_index_access_recovers_the_declared_slice_form() {
+    let index_access = ContractExpr::IndexAccess {
+        slice: Box::new(ContractExpr::Const(100)),
+        index: Box::new(ContractExpr::Const(3)),
+    };
+    let mut property = Property::<u8, u8, u8>::new_atom(
+        PropertyKind::InBound,
+        vec![PropertyArg::Expr(index_access)],
+    );
+    assert!(CheckRequest::from_property(&property).is_none());
+    let Property::Atom(atom) = &mut property else {
+        unreachable!()
+    };
+    atom.declared_form = Some(1);
+    let request = CheckRequest::from_property(&property).unwrap();
+    let CheckRequest::InBound(InBoundArgs::Slice(InBoundSliceArgs { slice, index, .. })) = &request
+    else {
+        panic!("expected the slice form");
+    };
+    assert_eq!(*slice, &ContractExpr::Const(100));
+    assert_eq!(*index, &ContractExpr::Const(3));
+    assert_eq!(check(request), Some(true));
+
+    let pointer = Property::<u8, u8, u8>::new_atom(
+        PropertyKind::InBound,
+        vec![PropertyArg::Expr(ContractExpr::Const(100))],
+    );
+    assert_eq!(pointer.check(check), Some(true));
+    let typed = Property::<u8, u8, u8>::new_atom(
+        PropertyKind::InBound,
+        vec![
+            PropertyArg::Expr(ContractExpr::Const(100)),
+            PropertyArg::Ty(4),
+            PropertyArg::Expr(ContractExpr::Const(5)),
+        ],
+    );
+    assert_eq!(typed.check(check), Some(false));
+}
+
+#[test]
+fn binding_records_the_selected_size_signature() {
+    struct SourceScope;
+    impl safety_tags::bind::Numbers<u8, u8> for SourceScope {
+        fn place(&self, _: &syn::Expr) -> Option<ContractExpr<u8, u8>> {
+            None
+        }
+        fn ty(&self, _: &syn::Ident) -> Option<u8> {
+            Some(4)
+        }
+        fn limit(&self, _: &syn::Ident, _: &syn::Ident) -> Option<ContractExpr<u8, u8>> {
+            None
+        }
+    }
+
+    let spec = safety_tags::spec::find_spec("Size").unwrap();
+    for (source, form_index) in [("Size(T, sized)", 0), ("Size(T, n)", 1)] {
+        let call: syn::ExprCall = syn::parse_str(source).unwrap();
+        let exprs: Vec<_> = call.args.into_iter().collect();
+        let property = safety_tags::bind::primitive::<u8, u8, u8>(
+            spec,
+            &exprs,
+            &SourceScope,
+            |_, _| true,
+            |role, expr| match role {
+                safety_tags::ArgKind::Ty => Some(PropertyArg::Ty(4)),
+                safety_tags::ArgKind::Ident => Some(PropertyArg::Ident(match expr {
+                    syn::Expr::Path(path) => path.path.get_ident()?.to_string(),
+                    _ => return None,
+                })),
+                safety_tags::ArgKind::Expr => Some(PropertyArg::Expr(ContractExpr::Const(4))),
+                _ => None,
+            },
+            |_, _| None,
+        )
+        .unwrap();
+        let Property::Atom(atom) = property else {
+            unreachable!()
+        };
+        assert_eq!(atom.declared_form, Some(form_index));
+    }
+}
+
+#[test]
+fn binding_records_the_lowered_inbound_signature() {
+    struct SourceScope;
+    impl safety_tags::bind::Numbers<u8, u8> for SourceScope {
+        fn place(&self, _: &syn::Expr) -> Option<ContractExpr<u8, u8>> {
+            None
+        }
+        fn ty(&self, _: &syn::Ident) -> Option<u8> {
+            None
+        }
+        fn limit(&self, _: &syn::Ident, _: &syn::Ident) -> Option<ContractExpr<u8, u8>> {
+            None
+        }
+    }
+
+    let call: syn::ExprCall = syn::parse_str("InBound(slice, index)").unwrap();
+    let exprs: Vec<_> = call.args.into_iter().collect();
+    let property = safety_tags::bind::primitive::<u8, u8, u8>(
+        safety_tags::spec::find_spec("InBound").unwrap(),
+        &exprs,
+        &SourceScope,
+        |_, role| role != safety_tags::ArgKind::Ty,
+        |_, _| None,
+        |_, _| {
+            Some(PropertyArg::Expr(ContractExpr::IndexAccess {
+                slice: Box::new(ContractExpr::Const(100)),
+                index: Box::new(ContractExpr::Const(3)),
+            }))
+        },
+    )
+    .unwrap();
+    let Property::Atom(atom) = &property else {
+        unreachable!()
+    };
+    assert_eq!(atom.declared_form, Some(1));
+    assert!(matches!(
+        CheckRequest::from_property(&property),
+        Some(CheckRequest::InBound(InBoundArgs::Slice(_)))
+    ));
+}
+
+fn property(count: u128) -> Property<u8, u8, u8> {
+    Property::new_atom(
+        PropertyKind::Allocated,
+        vec![
+            PropertyArg::Expr(ContractExpr::Const(100)),
+            PropertyArg::Ty(4),
+            PropertyArg::Expr(ContractExpr::Const(count)),
+            PropertyArg::Ident("Global".into()),
+        ],
+    )
+}
+
+#[test]
+fn external_host_checks_declared_allocation_operands() {
+    for (count, expected) in [(4, true), (5, false)] {
+        let contract = property(count);
+        let request = CheckRequest::from_property(&contract).unwrap();
+        let CheckRequest::Allocated(AllocatedArgs::Allocator(args)) = &request else {
+            panic!("expected Allocated request");
+        };
+        assert_eq!(
+            args.check_symbolic(
+                &Concrete,
+                range(args.p, args.t, args.n, args.n_default).unwrap()
+            ),
+            Some(expected)
+        );
+        assert_eq!(check(request), Some(expected));
+    }
+    let default_count = Property::<u8, u8, u8>::new_atom(
+        PropertyKind::Allocated,
+        vec![
+            PropertyArg::Expr(ContractExpr::Const(100)),
+            PropertyArg::Ty(4),
+        ],
+    );
+    let args = AllocatedArgs::from_property(&default_count).unwrap();
+    let AllocatedArgs::Elements(elements) = &args else {
+        panic!("expected the elements form");
+    };
+    assert_eq!(elements.n_default, 1);
+    assert_eq!(
+        elements.check_symbolic(
+            &Concrete,
+            range(elements.p, elements.t, elements.n, elements.n_default).unwrap()
+        ),
+        Some(true)
+    );
+}
+
+#[test]
+fn storage_conditions_guard_allocation_and_initialized_prefix() {
+    use safety_tags::spec::{EvidenceBool, InitArgs, InitEvidence};
+
+    struct Storage {
+        live: EvidenceBool<bool>,
+        maybe_uninit: bool,
+        count: i64,
+    }
+
+    impl Storage {
+        fn check(&self, p: &Property<u8, u8, u8>) -> Option<bool> {
+            p.check_using(
+                || true,
+                |request| match request {
+                    CheckRequest::Allocated(AllocatedArgs::Pointer(args)) => args.check_symbolic(
+                        &Concrete,
+                        AllocatedEvidence {
+                            storage_accepted: self.live,
+                            base: 100,
+                            size: 4,
+                            address: 100,
+                            access_bytes: self.count,
+                        },
+                    ),
+                    CheckRequest::Init(InitArgs::Pointer(args)) => args.check_symbolic(
+                        &Concrete,
+                        InitEvidence {
+                            live: self.live,
+                            maybe_uninit: self.maybe_uninit,
+                            initialized: 4,
+                            offset: 0,
+                            count: self.count,
+                        },
+                    ),
+                    _ => None,
+                },
+            )
+        }
+    }
+
+    let pointer =
+        |kind| Property::new_atom(kind, vec![PropertyArg::Expr(ContractExpr::Const(100))]);
+    let allocated = pointer(PropertyKind::Allocated);
+    let init = pointer(PropertyKind::Init);
+    for live in [false, true] {
+        for guard in [EvidenceBool::Known(live), EvidenceBool::Symbolic(live)] {
+            for count in [4, 5] {
+                let mut host = Storage {
+                    live: guard,
+                    maybe_uninit: false,
+                    count,
+                };
+                let expected = Some(live && count <= 4);
+                assert_eq!(host.check(&allocated), expected);
+                assert_eq!(host.check(&init), expected);
+                host.maybe_uninit = true;
+                assert_eq!(host.check(&init), Some(count <= 4));
+            }
+        }
+    }
+}
+
+#[test]
+fn rust_index_predicates_match_symbolic_checks() {
+    use safety_tags::spec::InBound;
+    for len in 0..=6_i64 {
+        let slice = &[(); 6][..len as usize];
+        for start in 0..=7_i64 {
+            let i = start as usize;
+            let element = IndexInBound::check_index(i, slice.len());
+            assert_eq!(element, slice.get(i).is_some());
+            assert_eq!(element, InBound::check_index(&Concrete, &start, &len));
+            for end in 0..=7_i64 {
+                let j = end as usize;
+                let selected = slice.get(i..j);
+                let any = IndexInBound::check_half_open(i, j, slice.len());
+                let nonempty = IndexInBound::check_nonempty_range(i, j, slice.len());
+                assert_eq!(any, selected.is_some());
+                assert_eq!(nonempty, selected.is_some_and(|s| !s.is_empty()));
+                for (allow_empty, expected) in [(true, any), (false, nonempty)] {
+                    assert_eq!(
+                        IndexInBound::check_range(&Concrete, &start, &end, &len, allow_empty),
+                        expected
+                    );
+                }
+            }
+        }
+    }
+    assert!(!IndexInBound::check_index(usize::MAX, usize::MAX));
+    assert!(IndexInBound::check_half_open(
+        usize::MAX,
+        usize::MAX,
+        usize::MAX
+    ));
+}
+
+#[test]
+fn allocation_query_preserves_identity_and_unknown_storage() {
+    use safety_tags::intrinsic::Allocation;
+    let lookup = |(id, offset_bytes)| match id {
+        1 => Some(Allocation::Region {
+            size_bytes: 16,
+            offset_bytes,
+        }),
+        2 => Some(Allocation::Rejected),
+        _ => None,
+    };
+    assert_eq!(Allocated::check_bytes((1, 16), 0, lookup), Some(true));
+    assert_eq!(Allocated::check_bytes((2, 16), 0, lookup), Some(false));
+    assert_eq!(Allocated::check_bytes((3, 16), 0, lookup), None);
+    assert_eq!(
+        Allocated::check_elements((1, 16), 0, u64::MAX, lookup),
+        Some(true)
+    );
+    assert_eq!(
+        Allocated::check_elements((1, 17), 0, 1, lookup),
+        Some(false)
+    );
+    assert_eq!(
+        Allocated::check_elements((1, 0), 2, 1 << 63, lookup),
+        Some(false)
+    );
+    assert_eq!(
+        Allocated::check_bytes((1, 1), u64::MAX, lookup),
+        Some(false)
+    );
+    for offset in 0..=17 {
+        for count in 0..=5 {
+            let address = 100 + offset as i64;
+            let bytes = 4 * count as i64;
+            assert_eq!(
+                Allocated::check_elements((1, offset), 4, count, lookup),
+                Some(Allocated::check_subrange(
+                    &Concrete, &100, &16, &address, &bytes
+                )),
+            );
+        }
+    }
+}
+
+#[test]
+fn allocation_intervals_reject_negative_lengths_and_outside_empty_accesses() {
+    let covered = |start, bytes| Allocated::check_subrange(&Concrete, &100, &16, &start, &bytes);
+    assert!(!covered(99, 0));
+    assert!(covered(100, 16));
+    assert!(!covered(101, -1));
+    assert!(covered(116, 0));
+    assert!(!covered(117, 0));
+    assert!(!Allocated::check_subrange(&Concrete, &100, &-1, &100, &0));
+    assert!(Allocated::check_offset_range(u64::MAX, u64::MAX, 0));
+    assert!(!Allocated::check_offset_range(u64::MAX, u64::MAX, 1));
+}
+
+#[test]
+fn initialized_prefix_requires_both_length_and_coverage() {
+    use safety_tags::spec::Init;
+    for len in 0..=4_i64 {
+        for count in -1..=5_i64 {
+            for prefix in [None, Some(0), Some(2), Some(5)] {
+                let expected = (0..=len.min(prefix.unwrap_or(0))).contains(&count);
+                assert_eq!(
+                    Init::check_established_prefix(&Concrete, &len, &count, prefix.as_ref()),
+                    expected
+                );
+                if let Ok(n) = u64::try_from(count) {
+                    assert_eq!(
+                        Init::check_prefix_bounds(len as u64, n, prefix.unwrap_or(0) as u64),
+                        expected
+                    );
+                }
+            }
+        }
+    }
+    assert!(Init::check_elements(4, 4, 0));
+    assert!(!Init::check_elements(4, 2, 3));
+    assert!(!Init::check_elements(u64::MAX, u64::MAX, 1));
+}
+
+#[test]
+fn byte_regions_and_slice_indices_have_different_empty_range_rules() {
+    use safety_tags::spec::NonOverlap;
+    // [2, 2) is inside [1, 4).
+    assert!(NonOverlap::check_bytes(1, 3, 2, 0));
+    assert!(NonOverlap::indices_overlap(1, 4, 2, 2));
+    assert!(NonOverlap::check_index_overlap(
+        &Concrete,
+        (&1, Some(&4)),
+        (&2, Some(&2))
+    ));
+    assert!(!NonOverlap::check_index_overlap(
+        &Concrete,
+        (&1, Some(&4)),
+        (&4, None)
+    ));
+    assert!(NonOverlap::check_index_overlap(
+        &Concrete,
+        (&1, None),
+        (&4, None)
+    ));
+    assert!(!NonOverlap::check_bytes(u64::MAX, 1, u64::MAX, 1));
+    assert!(NonOverlap::check_bytes(u64::MAX - 1, 1, u64::MAX, 1));
+
+    for a in 0..=3_i64 {
+        for b in 0..=3_i64 {
+            for n in -1..=3_i64 {
+                for m in -1..=3_i64 {
+                    let separate = !(a..a + n).any(|byte| (b..b + m).contains(&byte));
+                    assert_eq!(
+                        NonOverlap::check_regions(&Concrete, &a, &n, &b, &m),
+                        separate
+                    );
+                    if n >= 0 && m >= 0 {
+                        assert_eq!(
+                            NonOverlap::check_bytes(a as u64, n as u64, b as u64, m as u64),
+                            separate
+                        );
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn owning_signatures_accept_evidence_on_the_selected_form() {
+    use safety_tags::{
+        ownership::{Origin, Ownership, Storage},
+        spec::{OwningArgs, OwningEvidence},
+    };
+    let pointer = PropertyArg::Expr(ContractExpr::Const(100));
+    let ty = PropertyArg::Ty(4);
+    let count = PropertyArg::Expr(ContractExpr::Const(2));
+    for operands in [
+        vec![pointer.clone()],
+        vec![pointer.clone(), ty.clone()],
+        vec![pointer, ty, count],
+    ] {
+        let property = Property::<u8, u8, u8>::new_atom(PropertyKind::Owning, operands);
+        for dead in [true, false] {
+            let result = property.check_using(
+                || true,
+                |request| {
+                    let CheckRequest::Owning(args) = request else {
+                        return None;
+                    };
+                    let evidence = OwningEvidence {
+                        dead,
+                        elements_own_pointees: true,
+                        ownership: Ownership {
+                            storage: Storage::Raw,
+                            origin: Origin::Unresolved,
+                            field_invariant: false,
+                            declared_owner: false,
+                            manually_drop: false,
+                        },
+                        competing_owner: false,
+                    };
+                    match args {
+                        OwningArgs::Pointer(args) => args.check_symbolic(&Concrete, evidence),
+                        OwningArgs::TypedPointer(args) => args.check_symbolic(&Concrete, evidence),
+                        OwningArgs::Elements(args) => args.check_symbolic(&Concrete, evidence),
+                    }
+                },
+            );
+            assert_eq!(result, Some(!dead));
+        }
+    }
+}
+
+#[test]
+fn string_signatures_match_rust_predicates() {
+    use safety_tags::spec::{
+        ValidCStringArgs, ValidCStringEvidence, ValidStringArgs, ValidStringEvidence,
+    };
+
+    for bytes in [&b""[..], b"x", b"x\0", b"\0x\0", b"\xff"] {
+        let p = PropertyArg::Expr(ContractExpr::Const(100));
+        let n = PropertyArg::Expr(ContractExpr::Const(bytes.len() as u128));
+        let terms = || bytes.iter().copied().map(i64::from).collect();
+        for (tag, operands) in [
+            (PropertyKind::ValidString, vec![p.clone()]),
+            (
+                PropertyKind::ValidString,
+                vec![p.clone(), PropertyArg::Ty(1), n.clone()],
+            ),
+            (PropertyKind::ValidCString, vec![p.clone(), n.clone()]),
+            (
+                PropertyKind::ValidCString,
+                vec![p.clone(), n.clone(), PropertyArg::Bool("with_nul", false)],
+            ),
+        ] {
+            let property = Property::<u8, u8, u8>::new_atom(tag, operands);
+            let direct = property
+                .check(|request| match request {
+                    CheckRequest::ValidCString(args) => {
+                        args.check_bytes(bytes, |n| number(n)?.try_into().ok())
+                    }
+                    CheckRequest::ValidString(args) => {
+                        args.check_bytes(bytes, |n| number(n)?.try_into().ok())
+                    }
+                    _ => None,
+                })
+                .unwrap();
+            let symbolic = property.check_using(
+                || true,
+                |request| match request {
+                    CheckRequest::ValidCString(ValidCStringArgs::Bytes(args)) => {
+                        args.check_symbolic(&Concrete, ValidCStringEvidence { bytes: terms() })
+                    }
+                    CheckRequest::ValidString(ValidStringArgs::Bytes(args)) => {
+                        args.check_symbolic(&Concrete, ValidStringEvidence { bytes: terms() })
+                    }
+                    CheckRequest::ValidString(ValidStringArgs::Iterator(args)) => {
+                        args.check_symbolic(&Concrete, ValidStringEvidence { bytes: terms() })
+                    }
+                    _ => None,
+                },
+            );
+            assert_eq!(symbolic, Some(direct), "{tag:?} on {bytes:?}");
+        }
+    }
+}

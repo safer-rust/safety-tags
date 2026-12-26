@@ -85,8 +85,6 @@ pub use todo::{
 pub use r#trait::TraitEvidence;
 pub use typed::TypedEvidence as TypedElementsEvidence;
 pub use typed::TypedEvidence as TypedPointerEvidence;
-/// Compatibility name for [`TypedEvidence`].
-pub use typed::TypedEvidence as TypedFacts;
 pub use typed::{
     ElementCount, FieldWrapper, PayloadAccess, StoredType, StructField, StructFields, TypedEvidence,
 };
@@ -116,6 +114,7 @@ define_properties! {
     Alive(p: Target, lifetime: Lifetime): Precond => check(AliveLifetimeEvidence<I>);
 
     /// A [live allocation](Allocated::check_subrange) covers the requested elements at `p`. A named allocator can be specified with `allocator = name`.
+    /// See [byte](Allocated::check_bytes) and [element](Allocated::check_elements) checks for Rust hosts.
     Allocated(p: Target): Precond => check(AllocatedPointerEvidence<I, B>);
     Allocated(p: Target, T: Ty, n: Expr = 1): Precond => check(AllocatedElementsEvidence<I, B>);
     Allocated(p: Target, T: Ty, n: Expr = 1, allocator: Ident): Precond => check(AllocatedAllocatorEvidence<I, B>);
@@ -133,6 +132,7 @@ define_properties! {
     InBound(p: Target, T: Ty, count: Expr = 1): Precond => check(InBoundTypedPointerEvidence<I>);
 
     /// The index selects a valid element or range for a slice of this length.
+    /// Rust hosts can check an [index](IndexInBound::check_index) or [half-open range](IndexInBound::check_half_open) directly.
     IndexInBound(index: Target, len: Expr): Postcond => check(IndexInBoundEvidence<I>);
 
     /// The two indices select disjoint elements.
@@ -141,7 +141,7 @@ define_properties! {
     /// Every index selects a valid element or range for this length.
     IndicesInBound(indices: Target, len: Expr): Precond => check(IndicesInBoundEvidence<I>);
 
-    /// The selected elements are initialized and satisfy the type invariant of `T`. See [prefix coverage](Init::check_prefix).
+    /// The selected elements are initialized and satisfy the type invariant of `T`. See [prefix coverage](Init::check_prefix) and [concrete accesses](Init::check_elements).
     Init(p: Target): Precond | Hazard | Option => check(InitPointerEvidence<I, B>);
     Init(p: Target, T: Ty, n: Expr = 1): Precond | Hazard | Option => check(InitElementsEvidence<I, B>);
 
@@ -157,7 +157,7 @@ define_properties! {
     /// The address of `p` is nonzero.
     NonNull(p: Target): Precond => check(NonNullEvidence<I>);
 
-    /// The selected [memory ranges](NonOverlap::check_elements) or
+    /// The selected [memory ranges](NonOverlap::check_bytes) or
     /// [index ranges](NonOverlap::check_index_overlap) are pairwise disjoint.
     NonOverlap(indices: Target): Precond => check(NonOverlapIndicesEvidence<I>);
     NonOverlap(left: Target, right: Target): Precond => check(NonOverlapPointersEvidence<I>);

@@ -1,4 +1,4 @@
-use super::{Alive, AliveArgs, CheckHost};
+use super::Alive;
 use crate::formula::Logic;
 
 pub enum StorageEvidence<I> {
@@ -20,28 +20,20 @@ pub struct AliveLifetimeEvidence<I> {
 }
 
 impl Alive {
-    /// Checked at use. An explicit lifetime adds an independent obligation.
-    pub fn check_with<L: Logic, T, D, R, B, H: CheckHost<T, D, R, L::Int, B>>(
+    fn storage_condition<L: Logic>(
         logic: &L,
-        host: &H,
-        args: &AliveArgs<'_, T, D, R>,
+        evidence: AliveStorageEvidence<L::Int>,
+        lifetime: Option<bool>,
     ) -> Option<L::Bool>
     where
         L::Bool: std::ops::Not<Output = L::Bool>,
     {
-        let (evidence, lifetime) = match args {
-            AliveArgs::Storage(args) => (host.resolve_alive_storage(args)?, Some(true)),
-            AliveArgs::Lifetime(args) => {
-                let evidence = host.resolve_alive_lifetime(args)?;
-                (evidence.storage, evidence.outlives)
-            }
-        };
         let live = match &evidence.storage {
             StorageEvidence::Known(live) => Some(*live),
             StorageEvidence::LiveIfNonNull(_) => Some(true),
             StorageEvidence::Unknown => None,
         };
-        match (Self::check(evidence.dangling, live), lifetime) {
+        match (Alive::check(evidence.dangling, live), lifetime) {
             (Some(false), _) | (_, Some(false)) => Some(!logic.truth()),
             (Some(true), Some(true)) => Some(match evidence.storage {
                 StorageEvidence::LiveIfNonNull(base) => !logic.equal(&base, &logic.zero()),
@@ -102,5 +94,33 @@ impl Alive {
         } else {
             has_known_origin().then_some(false)
         }
+    }
+}
+
+impl<T, D, R> super::AliveStorageArgs<'_, T, D, R> {
+    /// Checked at use. An explicit lifetime adds an independent obligation.
+    pub(super) fn condition<L: Logic>(
+        &self,
+        logic: &L,
+        evidence: AliveStorageEvidence<L::Int>,
+    ) -> Option<L::Bool>
+    where
+        L::Bool: std::ops::Not<Output = L::Bool>,
+    {
+        Alive::storage_condition(logic, evidence, Some(true))
+    }
+}
+
+impl<T, D, R> super::AliveLifetimeArgs<'_, T, D, R> {
+    /// Checked at use. An explicit lifetime adds an independent obligation.
+    pub(super) fn condition<L: Logic>(
+        &self,
+        logic: &L,
+        evidence: AliveLifetimeEvidence<L::Int>,
+    ) -> Option<L::Bool>
+    where
+        L::Bool: std::ops::Not<Output = L::Bool>,
+    {
+        Alive::storage_condition(logic, evidence.storage, evidence.outlives)
     }
 }

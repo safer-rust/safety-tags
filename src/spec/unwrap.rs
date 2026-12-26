@@ -1,4 +1,5 @@
-use super::{CheckHost, Unwrap, UnwrapArgs};
+use super::Unwrap;
+use super::helpers::order_predicates;
 use crate::formula::Logic;
 
 pub struct UnwrapEvidence<I> {
@@ -7,19 +8,26 @@ pub struct UnwrapEvidence<I> {
     pub expected: I,
 }
 
-impl Unwrap {
-    /// Checked when the value and the requested variant have known discriminants.
-    pub fn check_with<L: Logic, T, D, R, B, H: CheckHost<T, D, R, L::Int, B>>(
-        logic: &L,
-        host: &H,
-        args: &UnwrapArgs<'_, T, D, R>,
-    ) -> Option<L::Bool> {
-        let evidence = host.resolve_unwrap(args)?;
-        Some(Self::matches(logic, &evidence.actual, &evidence.expected))
+order_predicates! {
+    impl Unwrap {
+        /// Compare discriminants after resolving the named variant.
+        pub const fn check(actual: i128, expected: i128) -> bool {
+            actual == expected
+        }
+        => Unwrap::matches, matches_expr;
     }
+}
 
-    /// Checked when unwrapping a variant with the expected discriminant.
-    pub fn matches<D: Logic>(d: &D, actual: &D::Int, expected: &D::Int) -> D::Bool {
-        d.equal(actual, expected)
+impl<T, D, R> super::UnwrapArgs<'_, T, D, R> {
+    /// Checked when the value and the requested variant have known discriminants.
+    pub(super) fn condition<L: Logic>(
+        &self,
+        logic: &L,
+        evidence: UnwrapEvidence<L::Int>,
+    ) -> Option<L::Bool>
+    where
+        L::Bool: std::ops::Not<Output = L::Bool>,
+    {
+        Some(Unwrap::matches(logic, &evidence.actual, &evidence.expected))
     }
 }

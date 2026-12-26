@@ -1,5 +1,7 @@
-use super::{Allocated, AllocatedArgs, CheckHost, InBound};
+use super::Allocated;
+use super::helpers::order_predicates;
 use crate::formula::Logic;
+use crate::intrinsic::Allocation;
 
 /// Facts a host resolves from the source operands of an `Allocated` contract.
 pub struct AllocatedEvidence<I, B = bool> {
@@ -10,32 +12,46 @@ pub struct AllocatedEvidence<I, B = bool> {
     pub access_bytes: I,
 }
 
+order_predicates! {
+    impl Allocated {
+        /// Check an access with exclusive endpoints after storage was accepted.
+        /// An empty access may start at the allocation limit.
+        pub const fn check_interval(base: u64, start: u64, end: u64, limit: u64) -> bool {
+            base <= start && start <= end && end <= limit
+        }
+        => Allocated::check_interval_with, interval_expr;
+    }
+}
+
 impl Allocated {
-    /// Checked when a host has resolved the declared operands to allocation facts.
-    pub fn check_with<L: Logic, T, D, R, B, H: CheckHost<T, D, R, L::Int, B>>(
-        logic: &L,
-        host: &H,
-        args: &AllocatedArgs<'_, T, D, R>,
-    ) -> Option<L::Bool>
-    where
-        B: Into<super::EvidenceBool<L::Bool>>,
-        L::Bool: std::ops::Not<Output = L::Bool>,
-    {
-        let evidence = match args {
-            AllocatedArgs::Pointer(args) => host.resolve_allocated_pointer(args)?,
-            AllocatedArgs::Elements(args) => host.resolve_allocated_elements(args)?,
-            AllocatedArgs::Allocator(args) => host.resolve_allocated_allocator(args)?,
+    /// Check a byte access using one verifier query. An unresolved allocation
+    /// stays unknown even for an empty access. The pointer is never dereferenced.
+    pub fn check_bytes<P>(
+        pointer: P,
+        bytes: u64,
+        allocation: impl FnOnce(P) -> Option<Allocation>,
+    ) -> Option<bool> {
+        Some(match allocation(pointer)? {
+            Allocation::Rejected => false,
+            Allocation::Region {
+                size_bytes,
+                offset_bytes,
+            } => Self::check_offset_range(size_bytes, offset_bytes, bytes),
+        })
+    }
+
+    /// Use the target's element size. An overflowing extent cannot fit in
+    /// any allocation represented by this interface.
+    pub fn check_elements<P>(
+        pointer: P,
+        element_bytes: u64,
+        count: u64,
+        allocation: impl FnOnce(P) -> Option<Allocation>,
+    ) -> Option<bool> {
+        let Some(bytes) = element_bytes.checked_mul(count) else {
+            return Some(false);
         };
-        let storage = evidence.storage_accepted.into();
-        Some(storage.and(logic, || {
-            Self::check_subrange(
-                logic,
-                &evidence.base,
-                &evidence.size,
-                &evidence.address,
-                &evidence.access_bytes,
-            )
-        }))
+        Self::check_bytes(pointer, bytes, allocation)
     }
 
     /// Check storage evidence before checking the access range. A parameter
@@ -57,15 +73,40 @@ impl Allocated {
         access_start: &D::Int,
         access_len: &D::Int,
     ) -> D::Bool {
-        let range_end = logic.add(range_start, range_len);
-        logic.at_most(&logic.zero(), access_len)
-            & InBound::check_forward(logic, range_start, &range_end, access_start, access_len)
+        // Logic uses mathematical integers. The endpoint ordering also rejects
+        // negative lengths without imposing machine-address wrapping.
+        Self::check_interval_with(
+            logic,
+            range_start,
+            access_start,
+            &logic.add(access_start, access_len),
+            &logic.add(range_start, range_len),
+        )
     }
 
     /// Check a concrete byte offset from the allocation base. Overflow fails.
     pub fn check_offset_range(allocation_bytes: u64, offset_bytes: u64, access_bytes: u64) -> bool {
         offset_bytes
             .checked_add(access_bytes)
-            .is_some_and(|end| end <= allocation_bytes)
+            .is_some_and(|end| Self::check_interval(0, offset_bytes, end, allocation_bytes))
+    }
+}
+
+impl<I, B> AllocatedEvidence<I, B> {
+    pub(super) fn condition<L: Logic<Int = I>>(self, logic: &L) -> Option<L::Bool>
+    where
+        B: Into<super::EvidenceBool<L::Bool>>,
+        L::Bool: std::ops::Not<Output = L::Bool>,
+    {
+        let storage = self.storage_accepted.into();
+        Some(storage.and(logic, || {
+            Allocated::check_subrange(
+                logic,
+                &self.base,
+                &self.size,
+                &self.address,
+                &self.access_bytes,
+            )
+        }))
     }
 }

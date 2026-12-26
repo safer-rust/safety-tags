@@ -3,6 +3,11 @@ use crate::formula::Logic;
 use crate::strings::Utf8Input;
 
 impl ValidString {
+    /// The caller supplies the complete readable byte sequence in iteration order.
+    pub fn check_bytes(bytes: &[u8]) -> bool {
+        std::str::from_utf8(bytes).is_ok()
+    }
+
     /// Checked before decoding a tracked byte range. Trusted UTF-8 applies
     /// only in forward order. An undecided range requires byte validation.
     pub fn check_range(dead: bool, forward: bool, trusted: impl FnOnce() -> bool) -> Option<bool> {
@@ -34,6 +39,20 @@ impl ValidString {
 }
 
 impl<'a, T, D, R> super::ValidStringArgs<'a, T, D, R> {
+    /// Iterator bytes must be complete and supplied in iteration order.
+    pub fn check_bytes(
+        &self,
+        bytes: &[u8],
+        length: impl FnOnce(&crate::ir::ContractExpr<T, D>) -> Option<usize>,
+    ) -> Option<bool> {
+        if let Utf8Input::Bytes(n) = self.input(length)?
+            && n != bytes.len()
+        {
+            return None;
+        }
+        Some(ValidString::check_bytes(bytes))
+    }
+
     pub fn target(&self) -> &'a crate::ir::PropertyArg<T, D, R> {
         match self {
             Self::Iterator(args) => args.p,
@@ -58,17 +77,30 @@ pub struct ValidStringEvidence<I> {
     pub bytes: Vec<I>,
 }
 
-impl ValidString {
+impl<T, D, R> super::ValidStringIteratorArgs<'_, T, D, R> {
     /// Checked when the host supplies the complete byte sequence in read order.
-    pub fn check_with<L: Logic, T, D, R, B, H: super::CheckHost<T, D, R, L::Int, B>>(
+    pub(super) fn condition<L: Logic>(
+        &self,
         logic: &L,
-        host: &H,
-        args: &super::ValidStringArgs<'_, T, D, R>,
-    ) -> Option<L::Bool> {
-        let evidence = match args {
-            super::ValidStringArgs::Iterator(args) => host.resolve_valid_string_iterator(args)?,
-            super::ValidStringArgs::Bytes(args) => host.resolve_valid_string_bytes(args)?,
-        };
+        evidence: ValidStringEvidence<L::Int>,
+    ) -> Option<L::Bool>
+    where
+        L::Bool: std::ops::Not<Output = L::Bool>,
+    {
+        logic.utf8_valid(&evidence.bytes)
+    }
+}
+
+impl<T, D, R> super::ValidStringBytesArgs<'_, T, D, R> {
+    /// Checked when the host supplies the complete byte sequence in read order.
+    pub(super) fn condition<L: Logic>(
+        &self,
+        logic: &L,
+        evidence: ValidStringEvidence<L::Int>,
+    ) -> Option<L::Bool>
+    where
+        L::Bool: std::ops::Not<Output = L::Bool>,
+    {
         logic.utf8_valid(&evidence.bytes)
     }
 }

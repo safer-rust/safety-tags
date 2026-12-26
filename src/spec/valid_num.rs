@@ -2,6 +2,11 @@ use super::ValidNum;
 use crate::formula::Logic;
 
 impl ValidNum {
+    /// Compare values after the verifier evaluates operands in their Rust types.
+    pub fn check<T: Ord>(op: crate::numeric::RelOp, left: T, right: T) -> bool {
+        op.compare(&left, &right, T::eq, T::lt, T::le)
+    }
+
     /// Checked when reducing a SIMD mask. Each lane must be zero or all ones.
     /// The host supplies the all-ones value for the lane width and signedness.
     pub fn mask_lane<D: Logic>(d: &D, lane: &D::Int, all_ones: &D::Int) -> D::Bool {
@@ -26,21 +31,38 @@ pub struct ComparisonOperands<I> {
     pub exclusive_end: bool,
 }
 
-impl ValidNum {
-    pub fn check_with<L: Logic, T, D, R, B, H: super::CheckHost<T, D, R, L::Int, B>>(
+impl<T, D, R> super::ValidNumArgs<'_, T, D, R> {
+    /// Resolve each pair in declaration order, preserving the declared comparison.
+    /// A missing operand makes the whole request unresolved.
+    pub fn check<I: Ord>(
+        &self,
+        mut resolve: impl FnMut(&crate::ir::NumericPredicate<T, D>) -> Option<ComparisonOperands<I>>,
+    ) -> Option<bool> {
+        if self.condition.is_empty() {
+            return None;
+        }
+        self.condition.iter().try_fold(true, |all, predicate| {
+            let operands = resolve(predicate)?;
+            let op = predicate.op.for_lhs(operands.exclusive_end);
+            Some(all & ValidNum::check(op, operands.lhs, operands.rhs))
+        })
+    }
+}
+
+impl<T, D, R> super::ValidNumArgs<'_, T, D, R> {
+    pub(super) fn condition<L: Logic>(
+        &self,
         logic: &L,
-        host: &H,
-        args: &super::ValidNumArgs<'_, T, D, R>,
+        evidence: ValidNumEvidence<L::Int>,
     ) -> Option<L::Bool>
     where
         L::Bool: std::ops::Not<Output = L::Bool>,
     {
-        let evidence = host.resolve_valid_num(args)?;
-        if evidence.operands.len() != args.condition.len() {
+        if evidence.operands.len() != self.condition.len() {
             return None;
         }
-        Self::all(
-            args.condition
+        ValidNum::all(
+            self.condition
                 .iter()
                 .zip(evidence.operands)
                 .map(|(predicate, operands)| {

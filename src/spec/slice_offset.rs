@@ -1,4 +1,4 @@
-use super::{CheckHost, SliceOffset, SliceOffsetArgs};
+use super::SliceOffset;
 use crate::formula::{Logic, element_address};
 
 /// Both lengths are required for a slice. Missing metadata leaves the check unresolved.
@@ -19,25 +19,23 @@ pub struct SliceOffsetEvidence<I> {
 }
 
 impl SliceOffset {
-    /// Checked when the index is normalized and the result shape is known.
-    pub fn check_with<L: Logic, T, D, R, B, H: CheckHost<T, D, R, L::Int, B>>(
-        logic: &L,
-        host: &H,
-        args: &SliceOffsetArgs<'_, T, D, R>,
-    ) -> Option<L::Bool> {
-        let evidence = host.resolve_slice_offset(args)?;
-        let shape = match &evidence.shape {
-            SliceShape::Thin => SliceResult::Thin,
-            SliceShape::Slice { actual, expected } => SliceResult::Slice { actual, expected },
-        };
-        Some(Self::check_condition(
-            logic,
-            &evidence.result_addr,
-            &evidence.slice_addr,
-            &evidence.start,
-            &evidence.stride,
-            shape,
-        ))
+    /// Compare resolved addresses in the same allocation. A slice result
+    /// must also carry the expected length. Bounds are checked separately.
+    pub fn check(
+        result_addr: u64,
+        slice_addr: u64,
+        start: u64,
+        stride: u64,
+        shape: SliceShape<usize>,
+    ) -> bool {
+        let expected = start
+            .checked_mul(stride)
+            .and_then(|n| slice_addr.checked_add(n));
+        expected == Some(result_addr)
+            && match shape {
+                SliceShape::Thin => true,
+                SliceShape::Slice { actual, expected } => actual == expected,
+            }
     }
 
     /// Checked when a normalized index and a common allocation are already known.
@@ -56,5 +54,30 @@ impl SliceOffset {
             SliceResult::Thin => address_matches,
             SliceResult::Slice { actual, expected } => address_matches & d.equal(actual, expected),
         }
+    }
+}
+
+impl<T, D, R> super::SliceOffsetArgs<'_, T, D, R> {
+    /// Checked when the index is normalized and the result shape is known.
+    pub(super) fn condition<L: Logic>(
+        &self,
+        logic: &L,
+        evidence: SliceOffsetEvidence<L::Int>,
+    ) -> Option<L::Bool>
+    where
+        L::Bool: std::ops::Not<Output = L::Bool>,
+    {
+        let shape = match &evidence.shape {
+            SliceShape::Thin => SliceResult::Thin,
+            SliceShape::Slice { actual, expected } => SliceResult::Slice { actual, expected },
+        };
+        Some(SliceOffset::check_condition(
+            logic,
+            &evidence.result_addr,
+            &evidence.slice_addr,
+            &evidence.start,
+            &evidence.stride,
+            shape,
+        ))
     }
 }

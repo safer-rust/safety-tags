@@ -1,4 +1,4 @@
-use super::{CheckHost, IndicesDisjoint, IndicesDisjointArgs, NonOverlap};
+use super::{IndicesDisjoint, NonOverlap};
 use crate::formula::Logic;
 
 /// Normalized unsigned index range. An absent end extends to the slice end.
@@ -19,21 +19,14 @@ pub struct IndicesDisjointEvidence<I> {
 }
 
 impl IndicesDisjoint {
-    /// Checked when both operands resolve to ranges in the same index domain.
-    pub fn check_with<L: Logic, T, D, R, B, H: CheckHost<T, D, R, L::Int, B>>(
-        logic: &L,
-        host: &H,
-        args: &IndicesDisjointArgs<'_, T, D, R>,
-    ) -> Option<L::Bool>
-    where
-        L::Bool: std::ops::Not<Output = L::Bool>,
-    {
-        let evidence = host.resolve_indices_disjoint(args)?;
-        Some(Self::check_ranges(
-            logic,
-            evidence.left.endpoints(),
-            evidence.right.endpoints(),
-        ))
+    /// Check normalized indices. An absent upper bound extends to the slice end.
+    pub fn check(left: &IndexRange<usize>, right: &IndexRange<usize>) -> bool {
+        match (left.end, right.end) {
+            (Some(b), Some(e)) => !NonOverlap::indices_overlap(left.start, b, right.start, e),
+            (Some(b), None) => b <= right.start,
+            (None, Some(e)) => e <= left.start,
+            (None, None) => false,
+        }
     }
 
     /// Checked when both indices have known range representations.
@@ -54,5 +47,23 @@ impl IndicesDisjoint {
         overlap_reverse: B,
     ) -> B {
         !(overlap_forward | overlap_reverse)
+    }
+}
+
+impl<T, D, R> super::IndicesDisjointArgs<'_, T, D, R> {
+    /// Checked when both operands resolve to ranges in the same index domain.
+    pub(super) fn condition<L: Logic>(
+        &self,
+        logic: &L,
+        evidence: IndicesDisjointEvidence<L::Int>,
+    ) -> Option<L::Bool>
+    where
+        L::Bool: std::ops::Not<Output = L::Bool>,
+    {
+        Some(IndicesDisjoint::check_ranges(
+            logic,
+            evidence.left.endpoints(),
+            evidence.right.endpoints(),
+        ))
     }
 }

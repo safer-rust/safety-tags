@@ -19,13 +19,13 @@ impl NoRawPtr {
 }
 
 impl<T: Copy + Eq, D, R> super::ContainNoTypeArgs<'_, T, D, R> {
-    pub(super) fn check_evidence(&self, evidence: super::ContainNoTypeEvidence) -> Option<bool> {
+    pub fn check_evidence(&self, evidence: super::ContainNoTypeEvidence) -> Option<bool> {
         ContainNoType::check(evidence)
     }
 }
 
 impl<T: Copy + Eq, D, R> super::NoRawPtrArgs<'_, T, D, R> {
-    pub(super) fn check_evidence(&self, evidence: super::NoRawPtrEvidence) -> Option<bool> {
+    pub fn check_evidence(&self, evidence: super::NoRawPtrEvidence) -> Option<bool> {
         NoRawPtr::check(evidence)
     }
 }

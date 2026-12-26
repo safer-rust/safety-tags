@@ -3,6 +3,11 @@ use crate::formula::Logic;
 use crate::strings::{CStrInput, CStrMode};
 
 impl ValidCString {
+    /// Check the entire resolved byte sequence in the declared NUL mode.
+    pub fn check_bytes(mode: CStrMode, bytes: &[u8]) -> bool {
+        mode.valid(bytes)
+    }
+
     /// Checked before scanning a tracked byte range. A dead allocation fails.
     /// Use the first decisive contract in recording order. If no contract
     /// applies, the caller can continue with byte evidence.
@@ -120,28 +125,21 @@ pub struct ValidCStringEvidence<I> {
     pub bytes: Vec<I>,
 }
 
-impl ValidCString {
-    pub fn check_with<L: Logic, T, D, R, B, H: super::CheckHost<T, D, R, L::Int, B>>(
-        logic: &L,
-        host: &H,
-        args: &super::ValidCStringArgs<'_, T, D, R>,
-    ) -> Option<L::Bool>
-    where
-        L::Bool: std::ops::Not<Output = L::Bool>,
-    {
-        let evidence = match args {
-            super::ValidCStringArgs::Scan(args) => host.resolve_valid_c_string_scan(args)?,
-            super::ValidCStringArgs::Bytes(args) => host.resolve_valid_c_string_bytes(args)?,
-        };
-        let mode = args.input(|_| Some(()))?.mode();
-        Some(mode.condition(
-            evidence.bytes.iter().map(|v| logic.equal(v, &logic.zero())),
-            !logic.truth(),
-        ))
-    }
-}
-
 impl<'a, T, D, R> super::ValidCStringArgs<'a, T, D, R> {
+    /// A bounded request requires exactly the declared number of readable bytes.
+    /// A scan requires a complete prefix through the first NUL.
+    pub fn check_bytes(
+        &self,
+        bytes: &[u8],
+        length: impl FnOnce(&crate::ir::ContractExpr<T, D>) -> Option<usize>,
+    ) -> Option<bool> {
+        let input = self.input(length)?;
+        if input.length().is_some_and(|n| *n != bytes.len()) {
+            return None;
+        }
+        Some(ValidCString::check_bytes(input.mode(), bytes))
+    }
+
     pub fn target(&self) -> &'a crate::ir::PropertyArg<T, D, R> {
         match self {
             Self::Scan(args) => args.p,
@@ -158,5 +156,39 @@ impl<'a, T, D, R> super::ValidCStringArgs<'a, T, D, R> {
             Self::Scan(_) => Some(CStrInput::Prefix),
             Self::Bytes(args) => Some(ValidCString::bounded(length(args.n)?, args.with_nul)),
         }
+    }
+}
+
+impl<T, D, R> super::ValidCStringScanArgs<'_, T, D, R> {
+    pub(super) fn condition<L: Logic>(
+        &self,
+        logic: &L,
+        evidence: ValidCStringEvidence<L::Int>,
+    ) -> Option<L::Bool>
+    where
+        L::Bool: std::ops::Not<Output = L::Bool>,
+    {
+        let mode = CStrMode::Prefix;
+        Some(mode.condition(
+            evidence.bytes.iter().map(|v| logic.equal(v, &logic.zero())),
+            !logic.truth(),
+        ))
+    }
+}
+
+impl<T, D, R> super::ValidCStringBytesArgs<'_, T, D, R> {
+    pub(super) fn condition<L: Logic>(
+        &self,
+        logic: &L,
+        evidence: ValidCStringEvidence<L::Int>,
+    ) -> Option<L::Bool>
+    where
+        L::Bool: std::ops::Not<Output = L::Bool>,
+    {
+        let mode = ValidCString::bounded((), self.with_nul).mode();
+        Some(mode.condition(
+            evidence.bytes.iter().map(|v| logic.equal(v, &logic.zero())),
+            !logic.truth(),
+        ))
     }
 }
