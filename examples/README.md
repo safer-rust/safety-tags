@@ -4,7 +4,6 @@ Each example contains the same annotated function. Open the [RAPx](rapx/src/lib.
 [Kani](kani/range.rs) or [Verus](verus/range.rs) source to see it in context.
 
 ```rust
-#[rapx::verify]
 #[safety::requires(ValidNum(len > 0))]
 #[safety::ensures(IndexInBound(index, len) if return)]
 pub fn is_in_bounds(index: &usize, len: usize) -> bool {
@@ -32,33 +31,30 @@ and `result: SOUND`.
 
 ## Kani
 
-[The proof harness](kani/proof.rs) imports [the target function](kani/range.rs)
-as a Rust module. It chooses arbitrary inputs, assumes the precondition with
-`kani::assume(0 < len)`, calls the function and checks the postcondition with
-`assert!(!result || *index < len)`.
+`#[safety_tags_adapter::kani_contract]` turns the [function’s safety tags](kani/range.rs)
+into two Rust predicates. The [proof harness](kani/proof.rs) chooses arbitrary
+inputs, assumes `is_in_bounds::requires(index, len)`, calls the function and
+asserts `is_in_bounds::ensures(index, len, result)`.
 
 ```sh
-kani examples/kani/proof.rs
+(cd examples/kani && cargo kani)
 ```
 
 ## Verus
 
-[The Verus example](verus/range.rs) attaches a native `#[verus_spec]` to the
-function. Verus checks that the subtraction is safe under `requires 0 < len`
-and proves `ensures !result || *index < len`.
+`#[safety_tags_adapter::verus_contract]` translates the [same tags](verus/range.rs)
+into a native `#[verus_spec]`. Verus uses `requires 0 < len` to prove the
+subtraction safe and proves `ensures !result || *index < len`.
+
+The Linux script builds the macro with Rust 1.100.1 to match the Verus
+release pinned in [CI](../.github/workflows/contracts.yml).
 
 ```sh
-verus --crate-type lib examples/verus/range.rs
+tests/range_contract.sh verus
 ```
 
-## Checking consistency
-
-Kani and Verus use their native conditions. The `safety` annotations in those
-examples are inputs to a separate [integration test](../tests/range_contract/main.rs).
-It checks that all three examples have the same annotated function, then uses
-`Property::check_with` to compare the contract conditions with the handwritten
-Kani and Verus expressions. This adapter only handles the operands used here.
-
-```sh
-cargo +stable test --locked -p safety-tags --test range_contract
-```
+Both macros use the [example adapter](adapter/contract.rs) to bind the tags
+and call `Property::check_with` at compile time. It supports only the operands
+used in this example. To see the effect of a tag, change `if return` to
+`if !return` in either target and rerun its verifier. With `index = len = 4`,
+the function returns false and the changed contract requires `4 < 4`.

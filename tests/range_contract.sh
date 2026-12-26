@@ -6,8 +6,12 @@ if [ "$#" -eq 0 ]; then
 fi
 for tool in "$@"; do
     case "$tool" in
-        kani) kani examples/kani/proof.rs ;;
-        verus) verus --crate-type lib examples/verus/range.rs ;;
+        kani) (cd examples/kani && cargo kani) ;;
+        verus)
+            cargo +1.100.1 build --locked -p safety-tags-adapter --target-dir target
+            verus --edition=2021 --crate-type lib \
+                --extern safety_tags_adapter=target/debug/libsafety_tags_adapter.so \
+                examples/verus/range.rs ;;
         *) echo "Expected kani or verus" >&2; exit 2 ;;
     esac
 done

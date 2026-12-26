@@ -45,6 +45,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "safety-tags-adapter"
+version = "0.1.0"
+dependencies = [
+ "quote",
+ "safety-tags",
+ "syn 2.0.119",
+]
+
+[[package]]
 name = "safety-tags-macros"
 version = "0.8.83"
 dependencies = [

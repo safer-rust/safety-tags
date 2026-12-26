@@ -16,16 +16,7 @@ With the static linter [safety-tool](legacy) and [annotation usage](usage.md) un
 
 ## Getting started
 
-The `safety-tags` crate provides the contract
-language, [standard library contracts](contracts) and shared
-verification rules. Run `cargo +stable test --workspace --locked` from the
-repository root. The [safety-tool](legacy) linter has its own workspace.
-
-Try the [RAPx, Kani and Verus examples](examples/README.md) to see how each tool checks the same index contract.
-
-This crate defines safety tags and parses Rust tool attributes on stable
-Rust. It re-exports `pred!` from `safety-tags-macros`. RAPx resolves the parsed names against
-Rust types and MIR, then checks proof obligations.
+Try the [RAPx, Kani and Verus examples](examples/README.md) or run the test suite with `cargo +stable test --workspace --locked`.
 
 ## Tool namespaces
 
@@ -410,11 +401,9 @@ The [RAPx](examples/rapx/src/lib.rs), [Kani](examples/kani/range.rs) and
 [Verus](examples/verus/range.rs) examples each declare both
 `#[safety::requires(ValidNum(len > 0))]` and
 `#[safety::ensures(IndexInBound(index, len) if return)]`.
-RAPx reads these attributes directly. The [Kani harness](examples/kani/proof.rs)
-uses an assumption and an assertion around the call. [Verus](examples/verus/range.rs)
-uses native `requires` and `ensures` clauses. The [integration tests](tests/range_contract/main.rs)
-compare both handwritten proofs with the conditions from `Property::check_with`.
-See the [run instructions](examples/README.md).
+RAPx reads these attributes directly. The [example adapter](examples/adapter/lib.rs)
+uses `Property::check_with` at compile time to generate predicates for the
+[Kani harness](examples/kani/proof.rs) and a native Verus specification.
 
 #### Evidence by declaration
 
