@@ -27,10 +27,5 @@ syn = { version = "2", features = ["extra-traits", "full"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 
-[[example]]
-name = "kani_range"
-path = "examples/kani/range.rs"
-
-[[example]]
-name = "verus_range"
-path = "examples/verus/range.rs"
+[dev-dependencies]
+syn = { version = "2", features = ["visit-mut"] }

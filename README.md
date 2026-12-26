@@ -410,11 +410,11 @@ The [RAPx](examples/rapx/src/lib.rs), [Kani](examples/kani/range.rs) and
 [Verus](examples/verus/range.rs) examples each declare both
 `#[safety::requires(ValidNum(len > 0))]` and
 `#[safety::ensures(IndexInBound(index, len) if return)]`.
-RAPx checks the annotated function directly. The [shared adapter](examples/common/mod.rs)
-binds those attributes and renders their conditions with `Property::check_with`.
-[Kani](examples/kani/range.rs) uses an assumption and an assertion around the call.
-[Verus](examples/verus/range.rs) checks the same function body with native
-`requires` and `ensures` clauses. See the [run instructions](examples/README.md).
+RAPx reads these attributes directly. The [Kani harness](examples/kani/proof.rs)
+uses an assumption and an assertion around the call. [Verus](examples/verus/range.rs)
+uses native `requires` and `ensures` clauses. The [integration tests](tests/range_contract/main.rs)
+compare both handwritten proofs with the conditions from `Property::check_with`.
+See the [run instructions](examples/README.md).
 
 #### Evidence by declaration
 

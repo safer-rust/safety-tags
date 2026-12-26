@@ -17,16 +17,14 @@ A true return value guarantees `*index < len`. A false return value makes no
 promise. For example, with `len = 4`, returning true for index 4 violates the
 postcondition.
 
-Run the commands below from the repository root. The Kani and Verus examples use `syn::parse_quote!` to pass the annotated
-function to the [example adapter](common/mod.rs). It parses the two attributes and uses `Property::check_with`
-to render both conditions. It supports this function's arguments and boolean
-return guard. Only RAPx reads the tool attributes directly.
+Run the commands from the repository root with the corresponding verifier on
+`PATH`. Each verifier runs directly on its own source files.
 
 ## RAPx
 
-[The RAPx crate](rapx/src/lib.rs) registers the tool namespaces and marks
-the function with `#[rapx::verify]`. RAPx checks the conditional postcondition on MIR.
-It reports `Or | Proved` for `!result || *index < len` and `result: SOUND`.
+[RAPx](rapx/src/lib.rs) reads the `safety` attributes and checks the conditional
+postcondition on MIR. It reports `Or | Proved` for `!result || *index < len`
+and `result: SOUND`.
 
 ```sh
 (cd examples/rapx && cargo rapx verify --mode targeted)
@@ -34,26 +32,33 @@ It reports `Or | Proved` for `!result || *index < len` and `result: SOUND`.
 
 ## Kani
 
-[The Kani generator](kani/range.rs) emits the function and a proof harness.
-The harness chooses arbitrary `usize` values, calls `kani::assume(0 < len)`,
-runs the function and checks `assert!(!result || *index < len)`.
+[The proof harness](kani/proof.rs) imports [the target function](kani/range.rs)
+as a Rust module. It chooses arbitrary inputs, assumes the precondition with
+`kani::assume(0 < len)`, calls the function and checks the postcondition with
+`assert!(!result || *index < len)`.
 
 ```sh
-cargo +stable run --locked -q --example kani_range
-tests/range_contract.sh kani
+kani examples/kani/proof.rs
 ```
 
 ## Verus
 
-[The Verus generator](verus/range.rs) keeps the function body and declares
-`requires 0 < len` and `ensures !result || *index < len`. Verus checks the
-subtraction and proves the postcondition for every input satisfying the premise.
+[The Verus example](verus/range.rs) attaches a native `#[verus_spec]` to the
+function. Verus checks that the subtraction is safe under `requires 0 < len`
+and proves `ensures !result || *index < len`.
 
 ```sh
-cargo +stable run --locked -q --example verus_range
-tests/range_contract.sh verus
+verus --crate-type lib examples/verus/range.rs
 ```
 
-The Cargo commands print the generated proofs. The test script generates them
-in a temporary directory and runs the selected verifier. Omit its argument to
-run both Kani and Verus.
+## Checking consistency
+
+Kani and Verus use their native conditions. The `safety` annotations in those
+examples are inputs to a separate [integration test](../tests/range_contract/main.rs).
+It checks that all three examples have the same annotated function, then uses
+`Property::check_with` to compare the contract conditions with the handwritten
+Kani and Verus expressions. This adapter only handles the operands used here.
+
+```sh
+cargo +stable test --locked -p safety-tags --test range_contract
+```
