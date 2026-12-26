@@ -11,7 +11,6 @@
 //!     .unwrap().unwrap();
 //! let spec = spec::find_spec(&attr.tag).unwrap();
 //! assert_eq!(spec.kind, PropertyKind::Align);
-//! assert_eq!(spec.checks, &[spec::CheckKind::Predicate]);
 //! assert_eq!(spec.forms[0].len(), attr.args.len());
 //! ```
 //!

@@ -24,7 +24,9 @@ pub struct TraitEvidence {
 }
 
 impl<T: Copy + Eq, D, R> super::TraitArgs<'_, T, D, R> {
-    pub fn check_evidence(&self, evidence: TraitEvidence) -> Option<bool> {
+    super::helpers::symbolic_check!(TraitEvidence);
+
+    pub fn check(&self, evidence: TraitEvidence) -> Option<bool> {
         Trait::check(
             self.bound,
             || evidence.copy,

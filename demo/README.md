@@ -1,7 +1,7 @@
 # One index check, three verifiers
 
 Each example contains the same annotated function. Open the [RAPx](rapx/src/lib.rs),
-[Kani](kani/range.rs) or [Verus](verus/range.rs) source to see it in context.
+[Kani](kani/proof.rs) or [Verus](verus/range.rs) source to see it in context.
 
 ```rust
 #[safety::requires(ValidNum(len > 0))]
@@ -39,7 +39,7 @@ let result = is_in_bounds(index, len);
 assert!(!result || IndexInBound::check_index(*index, len));
 ```
 
-Kani treats the [function's annotations](kani/range.rs) as tool attributes.
+Kani treats the [function's annotations](kani/proof.rs) as tool attributes.
 When changing the contract, update the harness to match.
 
 - `check_index_predicate` checks the conditional assertion against

@@ -27,7 +27,7 @@ fn address_and_layout_checks_preserve_unknowns() {
     let check = |evidence| {
         let mut value = Some(evidence);
         layout.check(|request| match request {
-            CheckRequest::NoPadding(args) => args.check_evidence(value.take()?),
+            CheckRequest::NoPadding(args) => args.check(value.take()?),
             _ => None,
         })
     };

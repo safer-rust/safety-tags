@@ -16,16 +16,10 @@ struct Parameter {
     variadic: bool,
 }
 
-#[derive(PartialEq)]
-enum Rule {
-    Direct { name: Ident, view: Ident },
-    Evidence(syn::Type),
-}
-
 struct Form {
     params: Vec<Parameter>,
     lowered: bool,
-    rule: Rule,
+    view: Ident,
 }
 
 impl Parse for Form {
@@ -78,35 +72,17 @@ impl Parse for Form {
             }
         }
         input.parse::<Token![=>]>()?;
-        let name: Ident = input.parse()?;
-        let args;
-        parenthesized!(args in input);
-        let rule = match name.to_string().as_str() {
-            "check" => Rule::Evidence(args.parse()?),
-            "predicate" | "intrinsic" => {
-                let view = args.parse()?;
-                args.parse::<Token![::]>()?;
-                let method: Ident = args.parse()?;
-                if method != "check" {
-                    return Err(syn::Error::new(method.span(), "expected Args::check"));
-                }
-                Rule::Direct { name, view }
-            }
-            _ => {
-                return Err(syn::Error::new(
-                    name.span(),
-                    "expected predicate, intrinsic or check",
-                ));
-            }
-        };
-        if !args.is_empty() {
-            return Err(args.error("unexpected check argument"));
+        let view = input.parse()?;
+        input.parse::<Token![::]>()?;
+        let method: Ident = input.parse()?;
+        if method != "check" {
+            return Err(syn::Error::new(method.span(), "expected Args::check"));
         }
         input.parse::<Token![;]>()?;
         Ok(Self {
             params,
             lowered,
-            rule,
+            view,
         })
     }
 }
@@ -161,32 +137,18 @@ fn operand_binding(
     Ok((field, field_type, getter))
 }
 
-fn variant(kind: &Ident, rule: &Rule) -> Result<Option<Ident>> {
-    let (ident, suffix) = match rule {
-        Rule::Direct { view, .. } => (view, "Args"),
-        Rule::Evidence(syn::Type::Path(path)) => {
-            (&path.path.segments.last().unwrap().ident, "Evidence")
-        }
-        Rule::Evidence(ty) => {
-            return Err(syn::Error::new_spanned(
-                ty,
-                "expected a named evidence type",
-            ));
-        }
-    };
+fn variant(kind: &Ident, ident: &Ident) -> Result<Option<Ident>> {
     let name = ident.to_string();
     let variant = name
         .strip_prefix(&kind.to_string())
-        .and_then(|s| s.strip_suffix(suffix))
-        .ok_or_else(|| {
-            syn::Error::new(ident.span(), format!("expected {kind}<Variant>{suffix}"))
-        })?;
+        .and_then(|s| s.strip_suffix("Args"))
+        .ok_or_else(|| syn::Error::new(ident.span(), format!("expected {kind}<Variant>Args")))?;
     if variant.is_empty() {
         return Ok(None);
     }
     syn::parse_str(variant)
         .map(Some)
-        .map_err(|_| syn::Error::new(ident.span(), "invalid variant name in evidence type"))
+        .map_err(|_| syn::Error::new(ident.span(), "invalid variant name in argument type"))
 }
 
 impl Parse for Catalog {
@@ -209,19 +171,6 @@ impl Parse for Catalog {
     }
 }
 
-fn symbolic_check(view: &Ident, evidence: &syn::Type) -> TokenStream {
-    quote! {
-        impl<T: Copy + Eq,D,R> #view<'_,T,D,R> {
-            /// Lift an established verdict into the verifier's boolean algebra.
-            pub fn check_symbolic<L:crate::formula::Logic>(&self,logic:&L,evidence:#evidence)->Option<L::Bool>
-            where L::Bool: std::ops::Not<Output=L::Bool> {
-                let holds=self.check_evidence(evidence)?;
-                Some(if holds {logic.truth()} else {!logic.truth()})
-            }
-        }
-    }
-}
-
 pub(super) fn expand(input: TokenStream) -> Result<TokenStream> {
     let catalog: Catalog = syn::parse2(input)?;
     let mut views = Vec::new();
@@ -232,7 +181,7 @@ pub(super) fn expand(input: TokenStream) -> Result<TokenStream> {
         let args_type = format_ident!("{}Args", kind);
         let mut groups = BTreeMap::<_, Vec<_>>::new();
         for (index, form) in forms.iter().enumerate() {
-            let variant = variant(&kind, &form.rule)?;
+            let variant = variant(&kind, &form.view)?;
             groups.entry(variant).or_default().push((index, form));
         }
         let named_views = !groups.contains_key(&None);
@@ -246,33 +195,19 @@ pub(super) fn expand(input: TokenStream) -> Result<TokenStream> {
         let mut form_routes = Vec::new();
         for (view, group) in groups {
             let view = view.as_ref();
-            let name = match view {
-                Some(view) => format_ident!("{kind}{view}"),
-                None => kind.clone(),
-            };
-            let view_type = format_ident!("{name}Args");
             let forms: Vec<_> = group.iter().map(|(_, form)| *form).collect();
             let canonical = forms.iter().max_by_key(|form| form.params.len()).unwrap();
 
-            if forms
-                .iter()
-                .any(|form| form.rule != canonical.rule || form.lowered != canonical.lowered)
-            {
+            let view_type = &canonical.view;
+            if forms.iter().any(|form| form.lowered != canonical.lowered) {
                 return Err(syn::Error::new(
-                    name.span(),
-                    "a shared view requires the same rule and lowering",
+                    view_type.span(),
+                    "a shared view requires the same lowering",
                 ));
             }
-            let method = match &canonical.rule {
-                Rule::Evidence(evidence) => {
-                    views.push(symbolic_check(&view_type, evidence));
-                    "check_symbolic"
-                }
-                Rule::Direct { .. } => "check",
-            };
             if let Some(view) = view {
                 form_variants.push(quote! {
-                    #[doc = concat!("See [`", stringify!(#view_type), "::", #method, "`].")]
+                    #[doc = concat!("See [`", stringify!(#view_type), "::check`].")]
                     #view(#view_type<'a, T, D, R>)
                 });
             }
@@ -342,7 +277,7 @@ pub(super) fn expand(input: TokenStream) -> Result<TokenStream> {
                 }
             }
             views.push(quote! {
-                #[doc = concat!("Bound operands for [`", stringify!(#kind), "`]. See [`Self::", #method, "`].")]
+                #[doc = concat!("Bound operands for [`", stringify!(#kind), "`]. See [`Self::check`].")]
                 pub struct #view_type<'a, T, D, R> {
                     #(#fields,)*
                 }

@@ -111,19 +111,16 @@ Edit the `define_properties!` invocation in [src/spec.rs](../src/spec.rs).
 Each signature names the entry point a verifier uses after binding.
 
 ```rust,ignore
-NonNull(p: Target): Precond => predicate(NonNullArgs::check);
-Allocated(p: Target, T: Ty, n: Expr = 1): Precond => intrinsic(AllocatedElementsArgs::check);
-Typed(p: Target): Precond => check(TypedPointerEvidence<'_, T>);
+NonNull(p: Target): Precond => NonNullArgs::check;
+Allocated(p: Target, T: Ty, n: Expr = 1): Precond => AllocatedElementsArgs::check;
+Typed(p: Target): Precond => TypedPointerArgs::check;
 ```
 
-- `predicate` evaluates resolved operands using a Rust predicate.
-- `intrinsic` queries the verifier's memory, lifetime, type or resource model.
-- `check` takes structured evidence for a semantic rule such as type validity.
-
-Inspect `PropertySpec::checks` to see the category for each signature.
-After binding, `NamedPropertyArgs::check_kind()` returns the selected
-[`CheckKind`](../src/spec/signature.rs). A tool can support individual
-signatures without implementing a global host interface.
+Each `Args::check` signature specifies the inputs required for that form.
+For example, `NonNullArgs::check` takes an address resolver,
+`AllocatedElementsArgs::check` takes size, count and allocation queries,
+and `TypedPointerArgs::check` takes `TypedEvidence`. A tool can support
+individual signatures without implementing a global host interface.
 
 Every overload shares the roles after the signature. The first role is the
 default. For example, `Init` declares `Precond | Hazard | Option`.
@@ -182,15 +179,14 @@ same order. The macro groups signatures by the name of their argument
 view or evidence type.
 
 ```rust,ignore
-InBound(p: Target): Precond => intrinsic(InBoundPointerArgs::check);
-InBound(slice: Target, index: Expr): Precond [index_access] => predicate(InBoundSliceArgs::check);
-InBound(p: Target, T: Ty, count: Expr = 1): Precond => intrinsic(InBoundTypedPointerArgs::check);
+InBound(p: Target): Precond => InBoundPointerArgs::check;
+InBound(slice: Target, index: Expr): Precond [index_access] => InBoundSliceArgs::check;
+InBound(p: Target, T: Ty, count: Expr = 1): Precond => InBoundTypedPointerArgs::check;
 ```
 
-Use `<Tag><Variant>Args::check` for direct methods. For example,
-`InBoundSliceArgs::check` selects `InBoundArgs::Slice`. For evidence-based
-rules use `<Tag><Variant>Evidence`. A Rust alias lets two forms share an
-evidence layout while retaining distinct argument types.
+Use `<Tag><Variant>Args::check` for every signature. For example,
+`InBoundSliceArgs::check` selects `InBoundArgs::Slice`. Overloads can share an evidence type
+while retaining distinct argument types.
 
 After overload resolution, [InBound](../src/spec/in_bound.rs) treats the
 `(Target, Expr)` form as a slice access, including range selections.
@@ -316,7 +312,7 @@ let verdict = property.check(|request| match request {
     CheckRequest::NonNull(args) => args.check(address),
     CheckRequest::Allocated(AllocatedArgs::Elements(args)) =>
         args.check(size_of, eval_count, allocation),
-    CheckRequest::NoPadding(args) => args.check_evidence(layout(args.t)?),
+    CheckRequest::NoPadding(args) => args.check(layout(args.t)?),
     _ => None,
 });
 ```
@@ -384,7 +380,7 @@ translating the generated conditions to machine integers.
 
 #### Checking the same function with three verifiers
 
-The [RAPx](../demo/rapx/src/lib.rs), [Kani](../demo/kani/range.rs) and
+The [RAPx](../demo/rapx/src/lib.rs), [Kani](../demo/kani/proof.rs) and
 [Verus](../demo/verus/range.rs) examples each declare both
 `#[safety::requires(ValidNum(len > 0))]` and
 `#[safety::ensures(IndexInBound(index, len) if return)]`.
@@ -398,9 +394,9 @@ check memory predicates with explicitly supplied operands.
 
 #### Checks by declaration
 
-| Declaration | Method or evidence type | Required inputs |
+| Declaration | Method | Required inputs |
 | --- | --- | --- |
-| `Alias(p)` | `AliasEvidence` | Read, copy, ownership transfer or live borrow evidence |
+| `Alias(p)` | `AliasArgs::check` | Read, copy, ownership transfer or live borrow evidence |
 | `Align(p, T)` | `AlignArgs::check` | Address of `args.p` and positive alignment of `args.t` |
 | `Alive(p)` | `AliveStorageArgs::check` | Dangling and storage facts for `args.p` |
 | `Alive(p, lifetime)` | `AliveLifetimeArgs::check` | Storage facts and whether the source outlives the requested lifetime |
@@ -418,7 +414,7 @@ check memory predicates with explicitly supplied operands.
 | `Init(p)` | `InitPointerArgs::check` | Liveness, slot kind, initialized prefix, offset and inferred count in the same unit |
 | `Init(p, T[, n])` | `InitElementsArgs::check` | Prefix valid for `T` and the requested element range |
 | `NoInternalMut(T)` | `NoInternalMutArgs::check` | Plain writes and atomic updates |
-| `NoPadding(T)` | `NoPaddingEvidence` | Scalar, field layout or array element facts |
+| `NoPadding(T)` | `NoPaddingArgs::check` | Scalar, field layout or array element facts |
 | `NoRawPtr(T)` | `NoRawPtrArgs::check` | Whether the type contains a raw pointer |
 | `NonNull(p)` | `NonNullArgs::check` | Address of `args.p` |
 | `NonOverlap(indices)` | `NonOverlapIndicesArgs::check` | All index ranges or all reference ranges as (address, byte length) pairs |
@@ -428,20 +424,20 @@ check memory predicates with explicitly supplied operands.
 | `NonVolatile(p[, T, n])` | `NonVolatileArgs::check` | Volatility of the requested range |
 | `Null(p)` | `NullArgs::check` | Address of `args.p` |
 | `Opened(fd)` | `OpenedArgs::check` | Descriptor sign and known open state |
-| `Owning(p)` | `OwningPointerEvidence` | Storage, origin and competing owners |
-| `Owning(p, T)` | `OwningTypedPointerEvidence` | Ownership facts for the specified pointee type |
-| `Owning(p, T, n)` | `OwningElementsEvidence` | Ownership facts for the requested elements |
+| `Owning(p)` | `OwningPointerArgs::check` | Storage, origin and competing owners |
+| `Owning(p, T)` | `OwningTypedPointerArgs::check` | Ownership facts for the specified pointee type |
+| `Owning(p, T, n)` | `OwningElementsArgs::check` | Ownership facts for the requested elements |
 | `Pinned(p, lifetime)` | `PinnedArgs::check` | Nullness and address stability for the requested lifetime |
-| `PtrFrom(p, T)` | `PtrFromEvidence` | Matching transfer shares and whether the operation reconstructs an owner |
+| `PtrFrom(p, T)` | `PtrFromArgs::check` | Matching transfer shares and whether the operation reconstructs an owner |
 | `RefSend(T)` | `RefSendArgs::check` | Whether any shared mutation is unsynchronized |
 | `Size(T, sizedness)` | `SizeSizednessArgs::check` | Known byte size and whether the type is dynamically sized |
 | `Size(T, bytes)` | `SizeBytesArgs::check` | Actual and expected byte counts |
 | `SliceOffset(result, slice, index)` | `SliceOffsetArgs::check` | Addresses in the same allocation, normalized start, element stride and result shape |
-| `SubsliceTransmute(From, To)` | `SubsliceTransmuteEvidence` | Element types, licensed destination, SIMD relation, layouts and bit validity |
-| `Trait(T, bound)` | `TraitEvidence` | Copy, Sized and declared bound facts |
-| `Typed(p)` | `TypedPointerEvidence` | [TypedEvidence](../src/spec/typed.rs) for the inferred pointee |
-| `Typed(p, T[, n])` | `TypedElementsEvidence` | Type evidence for the requested elements of `T` |
-| `UniInternalMut(T)` | `UniInternalMutEvidence` | Plain writes, atomic updates and clonability |
+| `SubsliceTransmute(From, To)` | `SubsliceTransmuteArgs::check` | Element types, licensed destination, SIMD relation, layouts and bit validity |
+| `Trait(T, bound)` | `TraitArgs::check` | Copy, Sized and declared bound facts |
+| `Typed(p)` | `TypedPointerArgs::check` | [TypedEvidence](../src/spec/typed.rs) for the inferred pointee |
+| `Typed(p, T[, n])` | `TypedElementsArgs::check` | Type evidence for the requested elements of `T` |
+| `UniInternalMut(T)` | `UniInternalMutArgs::check` | Plain writes, atomic updates and clonability |
 | `Unreachable()` | `UnreachableArgs::check` | No operands. The property tree supplies false automatically. |
 | `Unwrap(value, variant)` | `UnwrapArgs::check` | Actual discriminant of `args.value` and expected discriminant of `args.variant` |
 | `ValidCString(p)` | `ValidCStringScanArgs::check` | Readable prefix through the first NUL |
@@ -449,7 +445,7 @@ check memory predicates with explicitly supplied operands.
 | `ValidNum(condition, ...)` | `ValidNumArgs::check` | A resolver for each lowered comparison in declaration order |
 | `ValidString(p)` | `ValidStringIteratorArgs::check` | Complete byte sequence in iterator order |
 | `ValidString(p, T, n)` | `ValidStringBytesArgs::check` | Complete byte sequence in address order |
-| `ValidTransmute(From, To)` | `ValidTransmuteEvidence` | Type identity, layouts and allowed bit patterns |
+| `ValidTransmute(From, To)` | `ValidTransmuteArgs::check` | Type identity, layouts and allowed bit patterns |
 
 Normalize inclusive ranges before using `IndexInBoundArgs::check`. If a range must
 advance, use `IndexInBound::check_nonempty_range` on the normalized endpoints.

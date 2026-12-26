@@ -82,3 +82,22 @@ macro_rules! order_predicates {
     (@compare $d:ident, $a:ident <= $b:ident) => { $d.at_most($a, $b) };
 }
 pub(super) use order_predicates;
+
+/// Lift the verdict of a concrete evidence check into the verifier's logic.
+macro_rules! symbolic_check {
+    ($evidence:ty) => {
+        /// Return a constant condition, or `None` if the evidence is inconclusive.
+        pub fn check_symbolic<L: crate::formula::Logic>(
+            &self,
+            logic: &L,
+            evidence: $evidence,
+        ) -> Option<L::Bool>
+        where
+            L::Bool: std::ops::Not<Output = L::Bool>,
+        {
+            let holds = self.check(evidence)?;
+            Some(if holds { logic.truth() } else { !logic.truth() })
+        }
+    };
+}
+pub(super) use symbolic_check;

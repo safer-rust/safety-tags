@@ -20,6 +20,6 @@ fn same_contract_and_body_in_all_three_examples() {
         f
     };
     let rapx = target("demo/rapx/src/lib.rs");
-    assert_eq!(target("demo/kani/range.rs"), rapx);
+    assert_eq!(target("demo/kani/proof.rs"), rapx);
     assert_eq!(target("demo/verus/range.rs"), rapx);
 }

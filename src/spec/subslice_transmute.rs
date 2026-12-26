@@ -48,7 +48,9 @@ impl SubsliceTransmute {
 }
 
 impl<T: Copy + Eq, D, R> super::SubsliceTransmuteArgs<'_, T, D, R> {
-    pub fn check_evidence(&self, evidence: SubsliceTransmuteEvidence<T>) -> Option<bool> {
+    super::helpers::symbolic_check!(SubsliceTransmuteEvidence<T>);
+
+    pub fn check(&self, evidence: SubsliceTransmuteEvidence<T>) -> Option<bool> {
         SubsliceTransmute::check(
             Some(evidence.source),
             Some(evidence.destination),

@@ -286,13 +286,17 @@ impl Typed {
 }
 
 impl<T: Copy + Eq, D, R> super::TypedPointerArgs<'_, T, D, R> {
-    pub fn check_evidence(&self, evidence: TypedEvidence<'_, T>) -> Option<bool> {
+    super::helpers::symbolic_check!(TypedEvidence<'_, T>);
+
+    pub fn check(&self, evidence: TypedEvidence<'_, T>) -> Option<bool> {
         Typed::check(evidence)
     }
 }
 
 impl<T: Copy + Eq, D, R> super::TypedElementsArgs<'_, T, D, R> {
-    pub fn check_evidence(&self, evidence: TypedEvidence<'_, T>) -> Option<bool> {
+    super::helpers::symbolic_check!(TypedEvidence<'_, T>);
+
+    pub fn check(&self, evidence: TypedEvidence<'_, T>) -> Option<bool> {
         Typed::check(evidence)
     }
 }

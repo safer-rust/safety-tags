@@ -1,12 +1,16 @@
 #![register_tool(safety)]
 
-mod range;
-use range::is_in_bounds;
 use safety_tags::{
     intrinsic::Allocation,
     ir::RelOp,
     spec::{Allocated, IndexInBound, Init, NonOverlap, ValidNum},
 };
+
+#[safety::requires(ValidNum(len > 0))]
+#[safety::ensures(IndexInBound(index, len) if return)]
+pub fn is_in_bounds(index: &usize, len: usize) -> bool {
+    *index <= len - 1
+}
 
 #[kani::proof]
 fn check_is_in_bounds() {

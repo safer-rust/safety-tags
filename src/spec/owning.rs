@@ -53,19 +53,25 @@ impl OwningEvidence {
 }
 
 impl<T, D, R> super::OwningPointerArgs<'_, T, D, R> {
-    pub fn check_evidence(&self, evidence: OwningEvidence) -> Option<bool> {
+    super::helpers::symbolic_check!(OwningEvidence);
+
+    pub fn check(&self, evidence: OwningEvidence) -> Option<bool> {
         evidence.check()
     }
 }
 
 impl<T, D, R> super::OwningTypedPointerArgs<'_, T, D, R> {
-    pub fn check_evidence(&self, evidence: OwningEvidence) -> Option<bool> {
+    super::helpers::symbolic_check!(OwningEvidence);
+
+    pub fn check(&self, evidence: OwningEvidence) -> Option<bool> {
         evidence.check()
     }
 }
 
 impl<T, D, R> super::OwningElementsArgs<'_, T, D, R> {
-    pub fn check_evidence(&self, evidence: OwningEvidence) -> Option<bool> {
+    super::helpers::symbolic_check!(OwningEvidence);
+
+    pub fn check(&self, evidence: OwningEvidence) -> Option<bool> {
         evidence.check()
     }
 }

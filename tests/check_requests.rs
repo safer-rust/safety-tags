@@ -263,20 +263,9 @@ fn inbound_index_access_recovers_the_declared_slice_form() {
         vec![PropertyArg::Expr(ContractExpr::Const(100))],
     );
     assert_eq!(pointer.check(check), Some(true));
-    use safety_tags::spec::{CheckKind, find_spec};
-    let spec = find_spec("InBound").unwrap();
-    assert_eq!(
-        spec.bind_args(&property).unwrap().check_kind(),
-        CheckKind::Predicate
-    );
-    assert_eq!(
-        spec.bind_args(&pointer).unwrap().check_kind(),
-        CheckKind::Intrinsic
-    );
-    assert_eq!(
-        find_spec("Typed").unwrap().checks,
-        &[CheckKind::Evidence; 2]
-    );
+    let spec = safety_tags::spec::find_spec("InBound").unwrap();
+    assert_eq!(spec.bind_args(&property).unwrap().form_index(), 1);
+    assert_eq!(spec.bind_args(&pointer).unwrap().form_index(), 0);
     let typed = Property::<u8, u8, u8>::new_atom(
         PropertyKind::InBound,
         vec![

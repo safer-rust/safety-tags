@@ -1,6 +1,6 @@
 //! Bind the two safety tags used by the index example.
 use quote::ToTokens;
-use safety_tags::spec::{CheckKind, IndexInBound, PropertyKind, find_spec};
+use safety_tags::spec::{IndexInBound, PropertyKind, find_spec};
 use safety_tags::syntax::{self, AttrProperty, Condition};
 use syn::{BinOp, Expr, ItemFn, Lit, parse_quote};
 
@@ -19,13 +19,7 @@ fn take_clause(function: &mut ItemFn, name: &str) -> AttrProperty {
 // This adapter handles only the two single-signature predicates below.
 // Memory queries require a verifier-specific implementation.
 fn predicate(clause: &AttrProperty) -> PropertyKind {
-    let spec = find_spec(&clause.tag).expect("unknown safety tag");
-    assert_eq!(
-        spec.checks,
-        &[CheckKind::Predicate],
-        "expected a single Rust predicate"
-    );
-    spec.kind
+    find_spec(&clause.tag).expect("unknown safety tag").kind
 }
 
 // Restrict ValidNum to a scalar comparison. Arbitrary Rust expressions
