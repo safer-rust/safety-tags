@@ -1,6 +1,6 @@
 [workspace]
 members = ["macros", "syntax"]
-exclude = ["legacy", "demo"]
+exclude = ["legacy", "examples/rapx"]
 resolver = "3"
 
 [workspace.package]
@@ -17,7 +17,7 @@ authors.workspace = true
 license.workspace = true
 description = "Safety contract declarations, syntax and verification rules for Rust"
 repository = "https://github.com/safer-rust/safety-tags"
-exclude = ["/demo", "/legacy"]
+exclude = ["/examples/rapx", "/legacy"]
 
 [dependencies]
 safety-tags-syntax = { path = "syntax", version = "=0.8.83" }
@@ -26,3 +26,11 @@ quote = "1"
 syn = { version = "2", features = ["extra-traits", "full"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+
+[[example]]
+name = "kani_range"
+path = "examples/kani/range.rs"
+
+[[example]]
+name = "verus_range"
+path = "examples/verus/range.rs"

@@ -1,4 +1,5 @@
 //! Generate Kani proofs for the standard library implementation and its contract.
+#[path = "../common/mod.rs"]
 mod range_contract;
 
 fn main() {

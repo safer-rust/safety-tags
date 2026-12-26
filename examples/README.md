@@ -16,34 +16,40 @@ wrapper returns normally. Use a RAPx build that recognizes both `rapx::` and
 `safety::` tool attributes and a matching nightly Rust toolchain.
 
 ```sh
-(cd demo/rapx && cargo rapx verify --mode targeted)
+(cd examples/rapx && cargo rapx verify --mode targeted)
 ```
 
 Look for `IndexInBound | Proved` and `result: SOUND` in the report.
 
 ## Kani
 
-[The first proof](kani/index_in_bound.rs) calls the standard library method
+[The first proof](kani/range.rs) calls the standard library method
 with arbitrary `usize` endpoints and length. The second proof checks that the
 formula rejects exactly the invalid ranges for which the result is true.
 Both proofs passed with Kani 0.69.0.
 
 ```sh
-kani demo/kani/index_in_bound.rs
+tests/range_contract.sh kani
 ```
 
 ## Verus
 
-[The proof](verus/index_in_bound.rs) checks the same formula for all endpoints,
+[The proof](verus/range.rs) checks the same formula for all endpoints,
 lengths and boolean return values. It does not call the Rust method.
 Verus 0.2026.12.20.7c69201 reports one verified proof.
 
 ```sh
-verus demo/verus/index_in_bound.rs
+tests/range_contract.sh verus
 ```
 
-## Regenerating the proofs
+## Inspecting the generated proofs
 
-The Kani and Verus files are generated from the local
-[contract database](../contracts/std-trait.json).
-Run `./demo/generate.sh` with stable Rust and rustfmt to refresh both files.
+The [shared host](common/mod.rs) reads the [contract database](../contracts/std-trait.json).
+The test script generates each proof in a temporary directory and removes it
+after verification. To print the generated Rust code without running a verifier,
+use stable Rust from the repository root.
+
+```sh
+cargo +stable run --locked -q --example kani_range
+cargo +stable run --locked -q --example verus_range
+```

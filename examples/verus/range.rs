@@ -1,4 +1,5 @@
 //! Generate a Verus proof of the conditional range contract.
+#[path = "../common/mod.rs"]
 mod range_contract;
 
 fn main() {

@@ -21,7 +21,7 @@ language, [standard library contracts](contracts) and shared
 verification rules. Run `cargo +stable test --workspace --locked` from the
 repository root. The [safety-tool](legacy) linter has its own workspace.
 
-Try the [RAPx, Kani and Verus examples](demo/README.md) to see how each tool checks the same range contract.
+Try the [RAPx, Kani and Verus examples](examples/README.md) to see how each tool checks the same range contract.
 
 This crate defines safety tags and parses Rust tool attributes on stable
 Rust. It re-exports `pred!` from `safety-tags-macros`. RAPx resolves the parsed names against
@@ -406,17 +406,17 @@ under the applicable entry premises and current path constraints.
 
 #### Checking a range contract
 
-The [range host](examples/range_contract/mod.rs) reads the postcondition of
+The [range host](examples/common/mod.rs) reads the postcondition of
 `GetDisjointMutIndex::is_in_bounds` from the standard library contract database.
 It supplies the endpoints of `self`, the slice length and the boolean return value.
-[Rendering the formula](examples/range_contract/logic.rs) produces a Rust expression.
+[Rendering the formula](examples/common/logic.rs) produces a Rust expression.
 
-The [Kani example](examples/kani_range.rs) checks the generated condition
+The [Kani example](examples/kani/range.rs) checks the generated condition
 against the actual `Range<usize>` implementation in Kani's toolchain using
 `get_disjoint_mut_helpers`. A second proof checks the formula for arbitrary
 return values.
 
-The [Verus example](examples/verus_range.rs) verifies the formula for arbitrary
+The [Verus example](examples/verus/range.rs) verifies the formula for arbitrary
 endpoints, lengths and return values. It does not call the standard library method.
 
 Run either CI job locally with `tests/range_contract.sh kani` or
