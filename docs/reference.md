@@ -373,24 +373,17 @@ the host cannot determine the fact or build a condition.
 - `InitEvidence::live` must hold unless the slot is `MaybeUninit`. The
   initialized prefix must cover the access in either case.
 
-The host supplies allocation identity and storage evidence. The Kani and
-Verus index examples only resolve `ValidNum` and `IndexInBound`.
-A memory adapter must also preserve mathematical range arithmetic when
-translating the generated conditions to machine integers.
+The host supplies allocation identity and storage evidence. A memory adapter
+must preserve mathematical range arithmetic when translating the generated
+conditions to machine integers.
 
-#### Checking the same function with three verifiers
+#### Checking the same function with RAPx and Kani
 
-The [RAPx](../demo/rapx/src/lib.rs), [Kani](../demo/kani/proof.rs) and
-[Verus](../demo/verus/range.rs) examples each declare both
-`#[safety::requires(ValidNum(len > 0))]` and
-`#[safety::ensures(IndexInBound(index, len) if return)]`.
-RAPx reads these attributes directly. The [Kani harness](../demo/kani/proof.rs)
-calls `ValidNum::check` and `IndexInBound::check_index` explicitly. Changes to
-the annotations require a corresponding change to the harness. The
-[Verus adapter](../demo/verus/adapter/lib.rs) inserts the expression from
-`IndexInBound::index_expr` into a native specification. The separate
-[Kani harnesses](../demo/kani/proof.rs) and [Verus proofs](../demo/verus/memory.rs)
-check memory predicates with explicitly supplied operands.
+The [RAPx](../demo/rapx/src/lib.rs) and [Kani](../demo/kani/proof.rs) examples
+declare the same precondition and conditional postcondition. RAPx reads the
+attributes directly. The Kani harness calls `ValidNum::check` in an assumption
+and `IndexInBound::check_index` in an assertion guarded by the return value.
+Separate Kani harnesses check memory predicates with explicitly supplied operands.
 
 #### Checks by declaration
 

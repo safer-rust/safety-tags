@@ -1,7 +1,6 @@
-# One index check, three verifiers
+# Checking the same contract with RAPx and Kani
 
-Each example contains the same annotated function. Open the [RAPx](rapx/src/lib.rs),
-[Kani](kani/proof.rs) or [Verus](verus/range.rs) source to see it in context.
+[RAPx](rapx/src/lib.rs) and [Kani](kani/proof.rs) use the same annotated function.
 
 ```rust
 #[safety::requires(ValidNum(len > 0))]
@@ -61,28 +60,6 @@ provenance and storage before checking the interval. It returns
 (cd demo/kani && cargo kani)
 ```
 
-## Verus
-
-[`#[safety_tags_verus::contract]`](verus/adapter/lib.rs) translates the [same tags](verus/range.rs)
-into a native `#[verus_spec]`. Verus uses `requires len > 0` to prove the
-subtraction safe and proves `ensures !result || *index < len`.
-
-The [memory proofs](verus/memory.rs) use mathematical integers to check
-allocation bounds, initialized prefixes and disjointness. Empty byte regions
-never overlap. An empty slice index range strictly inside another range
-still intersects it under the slice index contract.
-
-The Linux script builds the macro with Rust 1.100.1 to match the Verus
-release pinned in [CI](../.github/workflows/contracts.yml).
-
-```sh
-tests/range_contract.sh verus
-```
-
-The [Verus adapter](verus/adapter/contract.rs) supports the two scalar predicates in this example.
-The [index predicate](../src/spec/index_in_bound.rs) supplies a Rust function
-for Kani, an expression for Verus and a symbolic comparison for RAPx.
-
-To see the effect of a tag, change `if return` to
-`if !return` in the RAPx or Verus example and rerun its verifier. With `index = len = 4`,
-the function returns false and the changed contract requires `4 < 4`.
+To see the effect of the guard, change `if return` to `if !return` in the
+RAPx example and rerun the verifier. With `index = len = 4`, the function
+returns false and the changed contract requires `4 < 4`.

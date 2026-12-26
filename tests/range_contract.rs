@@ -12,7 +12,7 @@ fn function(path: &str, name: &str) -> syn::ItemFn {
 }
 
 #[test]
-fn same_contract_and_body_in_all_three_examples() {
+fn same_contract_and_body_in_rapx_and_kani() {
     let target = |path| {
         let mut f = function(path, "is_in_bounds");
         f.attrs
@@ -21,5 +21,4 @@ fn same_contract_and_body_in_all_three_examples() {
     };
     let rapx = target("demo/rapx/src/lib.rs");
     assert_eq!(target("demo/kani/proof.rs"), rapx);
-    assert_eq!(target("demo/verus/range.rs"), rapx);
 }

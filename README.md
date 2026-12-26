@@ -31,7 +31,7 @@ pub fn is_in_bounds(index: &usize, len: usize) -> bool {
 }
 ```
 
-See how [RAPx, Kani and Verus](demo/README.md) verify this contract.
+See how [RAPx and Kani](demo/README.md) verify this contract.
 Run the workspace tests with `cargo +stable test --workspace --locked`.
 
 ## Reference

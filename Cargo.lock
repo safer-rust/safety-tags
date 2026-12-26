@@ -63,15 +63,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "safety-tags-verus"
-version = "0.1.0"
-dependencies = [
- "quote",
- "safety-tags",
- "syn 2.0.119",
-]
-
-[[package]]
 name = "serde"
 version = "1.0.230"
 source = "registry+https://github.com/rust-lang/crates.io-index"
