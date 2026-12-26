@@ -12,7 +12,7 @@
 // Only *content/type-hierarchy* weakenings live here.  The pointer-validity
 // primitives (`NonNull`, `Allocated`, `InBound`) are deliberately NOT implied
 // by `Init`/`Typed`: they are orthogonal requirements that contracts state
-// explicitly (e.g. the `Ptr2Ref` compound).  See primitive-sp.md §3.3.3/§3.3.5.
+// explicitly (e.g. the `Ptr2Ref` compound).  See docs/primitive-sp.md §3.3.3/§3.3.5.
 // ============================================================
 
 /// Reading a valid `T` value at `p` entails the type invariant, so

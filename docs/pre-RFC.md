@@ -159,7 +159,7 @@ See the following usage of `ptr::read` as a full example.
 [tool attribute]: https://doc.rust-lang.org/reference/attributes.html#tool-attributes
 [`String::as_bytes_mut`]: https://doc.rust-lang.org/std/string/struct.String.html#method.as_bytes_mut
 [`ptr::read`]: https://doc.rust-lang.org/std/ptr/fn.read.html
-[primitive-sp]: https://github.com/Artisan-Lab/tag-std/blob/main/primitive-sp.md
+[primitive-sp]: primitive-sp.md
 [paper]: https://arxiv.org/abs/2504.21312
 
 ## Turn Safety Comments into Safety Tags
