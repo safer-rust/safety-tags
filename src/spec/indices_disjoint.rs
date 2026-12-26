@@ -1,5 +1,6 @@
 use super::{IndicesDisjoint, NonOverlap};
 use crate::formula::Logic;
+use crate::ir::PropertyArg;
 
 /// Normalized unsigned index range. An absent end extends to the slice end.
 pub struct IndexRange<I> {
@@ -11,11 +12,6 @@ impl<I> IndexRange<I> {
     pub(crate) fn endpoints(&self) -> (&I, Option<&I>) {
         (&self.start, self.end.as_ref())
     }
-}
-
-pub struct IndicesDisjointEvidence<I> {
-    pub left: IndexRange<I>,
-    pub right: IndexRange<I>,
 }
 
 impl IndicesDisjoint {
@@ -51,19 +47,13 @@ impl IndicesDisjoint {
 }
 
 impl<T, D, R> super::IndicesDisjointArgs<'_, T, D, R> {
-    /// Checked when both operands resolve to ranges in the same index domain.
-    pub(super) fn condition<L: Logic>(
+    pub fn check(
         &self,
-        logic: &L,
-        evidence: IndicesDisjointEvidence<L::Int>,
-    ) -> Option<L::Bool>
-    where
-        L::Bool: std::ops::Not<Output = L::Bool>,
-    {
-        Some(IndicesDisjoint::check_ranges(
-            logic,
-            evidence.left.endpoints(),
-            evidence.right.endpoints(),
+        mut range: impl FnMut(&PropertyArg<T, D, R>) -> Option<IndexRange<usize>>,
+    ) -> Option<bool> {
+        Some(IndicesDisjoint::check(
+            &range(self.left)?,
+            &range(self.right)?,
         ))
     }
 }

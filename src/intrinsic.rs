@@ -11,3 +11,23 @@ pub enum Allocation {
     /// The offset may exceed the size. A pointer before the base is rejected.
     Region { size_bytes: u64, offset_bytes: u64 },
 }
+
+/// Initialized prefix for the requested type. Both lengths count elements.
+/// The prefix must already account for type validity and any gaps.
+pub struct Initialized {
+    pub live: bool,
+    pub maybe_uninit: bool,
+    pub initialized: u64,
+    pub offset: u64,
+}
+
+pub(crate) fn count<T, D>(
+    expr: Option<&crate::ir::ContractExpr<T, D>>,
+    default: u64,
+    resolve: impl FnOnce(&crate::ir::ContractExpr<T, D>) -> Option<u64>,
+) -> Option<u64> {
+    match expr {
+        Some(n) => resolve(n),
+        None => Some(default),
+    }
+}

@@ -1,6 +1,8 @@
 use super::helpers::order_predicates;
 use super::{Allocated, InBound, Init};
 use crate::formula::Logic;
+use crate::intrinsic::Initialized;
+use crate::ir::{ContractExpr, PropertyArg};
 
 order_predicates! {
     impl Init {
@@ -115,7 +117,7 @@ pub struct InitEvidence<I, B = bool> {
 }
 
 impl<I, B> InitEvidence<I, B> {
-    pub(super) fn condition<L: Logic<Int = I>>(self, logic: &L) -> Option<L::Bool>
+    pub fn check_symbolic<L: Logic<Int = I>>(self, logic: &L) -> Option<L::Bool>
     where
         B: Into<super::EvidenceBool<L::Bool>>,
         L::Bool: std::ops::Not<Output = L::Bool>,
@@ -128,5 +130,34 @@ impl<I, B> InitEvidence<I, B> {
         Some(storage.and(logic, || {
             Init::check_prefix(logic, &self.initialized, &self.offset, &self.count)
         }))
+    }
+}
+
+impl Initialized {
+    fn covers(&self, count: u64) -> bool {
+        Init::check_storage(self.live, || self.maybe_uninit)
+            && Init::check_elements(self.initialized, self.offset, count)
+    }
+}
+
+impl<T, D, R> super::InitPointerArgs<'_, T, D, R> {
+    /// Resolve the prefix and inferred number of elements in the same unit.
+    pub fn check(
+        &self,
+        query: impl FnOnce(&PropertyArg<T, D, R>) -> Option<(Initialized, u64)>,
+    ) -> Option<bool> {
+        let (prefix, count) = query(self.p)?;
+        Some(prefix.covers(count))
+    }
+}
+
+impl<T, D, R> super::InitElementsArgs<'_, T, D, R> {
+    pub fn check(
+        &self,
+        count: impl FnOnce(&ContractExpr<T, D>) -> Option<u64>,
+        query: impl FnOnce(&PropertyArg<T, D, R>, &T) -> Option<Initialized>,
+    ) -> Option<bool> {
+        let n = crate::intrinsic::count(self.n, self.n_default, count)?;
+        Some(query(self.p, &self.t)?.covers(n))
     }
 }

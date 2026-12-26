@@ -10,3 +10,9 @@ impl Unreachable {
         !d.truth()
     }
 }
+
+impl<T, D, R> super::UnreachableArgs<'_, T, D, R> {
+    pub const fn check(&self) -> bool {
+        false
+    }
+}

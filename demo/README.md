@@ -26,8 +26,13 @@ postcondition on MIR. It reports `Or | Proved` for `!result || *index < len`
 and `result: SOUND`.
 
 ```sh
-(cd examples/rapx && cargo rapx verify --mode targeted)
+(cd demo/rapx && cargo rapx verify --mode targeted)
 ```
+
+The [shared adapter](common/lib.rs) looks up `ValidNum` and `IndexInBound`
+in the catalog and checks that both are Rust predicates. Its translation
+covers the scalar forms in this example. The memory proofs below supply
+their own allocation and initialization facts.
 
 ## Kani
 
@@ -54,7 +59,7 @@ provenance and storage before checking the interval. It returns
 `Some(Allocation::Rejected)` for known invalid storage and `None` when unknown.
 
 ```sh
-(cd examples/kani && cargo kani)
+(cd demo/kani && cargo kani)
 ```
 
 ## Verus

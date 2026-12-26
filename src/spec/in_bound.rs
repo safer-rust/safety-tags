@@ -1,5 +1,7 @@
 use super::InBound;
 use crate::formula::Logic;
+use crate::intrinsic::Allocation;
+use crate::ir::{ContractExpr, PropertyArg};
 
 /// A resolved slice index. Bounds are unsigned and ends are exclusive.
 /// An omitted end denotes the slice length, including for a full slice.
@@ -8,24 +10,6 @@ pub enum SliceSelection<I> {
     Element(I),
     Range { start: I, end: Option<I> },
 }
-
-/// Resolved region required by a pointer `InBound` contract.
-pub struct InBoundPointerEvidence<I> {
-    pub base: I,
-    pub size: I,
-    pub pointer: I,
-    pub extent: I,
-    pub backward: bool,
-}
-
-/// Resolved selection required by a slice `InBound` contract.
-pub struct InBoundSliceEvidence<I> {
-    pub selection: SliceSelection<I>,
-    pub len: I,
-}
-
-/// Typed pointer access uses the same resolved region as a pointer access.
-pub type InBoundTypedPointerEvidence<I> = InBoundPointerEvidence<I>;
 
 impl InBound {
     /// Check a movement from a known offset in one allocation, in bytes.
@@ -140,66 +124,60 @@ impl InBound {
     }
 }
 
+impl InBound {
+    fn movement(region: Allocation, extent: u64, backward: bool) -> bool {
+        match region {
+            Allocation::Rejected => false,
+            Allocation::Region {
+                size_bytes,
+                offset_bytes,
+            } => Self::check_offset(size_bytes, offset_bytes, extent, backward),
+        }
+    }
+}
+
 impl<T, D, R> super::InBoundPointerArgs<'_, T, D, R> {
-    /// Checked when a host resolves the declared pointer or slice operands.
-    pub(super) fn condition<L: Logic>(
+    /// Resolve the inferred movement in bytes and its direction.
+    pub fn check(
         &self,
-        logic: &L,
-        evidence: InBoundPointerEvidence<L::Int>,
-    ) -> Option<L::Bool>
-    where
-        L::Bool: std::ops::Not<Output = L::Bool>,
-    {
-        let InBoundPointerEvidence {
-            base,
-            size,
-            pointer,
-            extent,
+        backward: bool,
+        extent: impl FnOnce(&PropertyArg<T, D, R>) -> Option<u64>,
+        allocation: impl FnOnce(&PropertyArg<T, D, R>) -> Option<Allocation>,
+    ) -> Option<bool> {
+        Some(InBound::movement(
+            allocation(self.p)?,
+            extent(self.p)?,
             backward,
-        } = evidence;
-        Some(InBound::check_within(
-            logic, &base, &size, &pointer, &extent, backward,
         ))
     }
 }
 
 impl<T, D, R> super::InBoundTypedPointerArgs<'_, T, D, R> {
-    /// Checked when a host resolves the declared pointer or slice operands.
-    pub(super) fn condition<L: Logic>(
+    /// Supply the magnitude of the element count and the direction separately.
+    pub fn check(
         &self,
-        logic: &L,
-        evidence: InBoundTypedPointerEvidence<L::Int>,
-    ) -> Option<L::Bool>
-    where
-        L::Bool: std::ops::Not<Output = L::Bool>,
-    {
-        let InBoundPointerEvidence {
-            base,
-            size,
-            pointer,
-            extent,
-            backward,
-        } = evidence;
-        Some(InBound::check_within(
-            logic, &base, &size, &pointer, &extent, backward,
-        ))
+        backward: bool,
+        size: impl FnOnce(&T) -> Option<u64>,
+        count: impl FnOnce(&ContractExpr<T, D>) -> Option<u64>,
+        allocation: impl FnOnce(&PropertyArg<T, D, R>) -> Option<Allocation>,
+    ) -> Option<bool> {
+        let count = crate::intrinsic::count(self.count, self.count_default, count)?;
+        let Some(bytes) = count.checked_mul(size(&self.t)?) else {
+            return Some(false);
+        };
+        Some(InBound::movement(allocation(self.p)?, bytes, backward))
     }
 }
 
 impl<T, D, R> super::InBoundSliceArgs<'_, T, D, R> {
-    /// Checked when a host resolves the declared pointer or slice operands.
-    pub(super) fn condition<L: Logic>(
+    pub fn check(
         &self,
-        logic: &L,
-        evidence: InBoundSliceEvidence<L::Int>,
-    ) -> Option<L::Bool>
-    where
-        L::Bool: std::ops::Not<Output = L::Bool>,
-    {
-        Some(InBound::check_slice(
-            logic,
-            &evidence.selection,
-            &evidence.len,
+        len: impl FnOnce(&ContractExpr<T, D>) -> Option<usize>,
+        selection: impl FnOnce(&ContractExpr<T, D>) -> Option<SliceSelection<usize>>,
+    ) -> Option<bool> {
+        Some(InBound::check_selection(
+            &selection(self.index)?,
+            len(self.slice)?,
         ))
     }
 }

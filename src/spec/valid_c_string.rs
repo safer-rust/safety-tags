@@ -1,5 +1,6 @@
 use super::{Allocated, ValidCString};
 use crate::formula::Logic;
+use crate::ir::{ContractExpr, PropertyArg};
 use crate::strings::{CStrInput, CStrMode};
 
 impl ValidCString {
@@ -119,28 +120,21 @@ impl ValidCString {
     }
 }
 
-/// All requested bytes, or a readable prefix ending at the first NUL.
-/// Return no evidence for an incomplete scan.
-pub struct ValidCStringEvidence<I> {
-    pub bytes: Vec<I>,
-}
-
 impl<'a, T, D, R> super::ValidCStringArgs<'a, T, D, R> {
     /// A bounded request requires exactly the declared number of readable bytes.
     /// A scan requires a complete prefix through the first NUL.
     pub fn check_bytes(
         &self,
         bytes: &[u8],
-        length: impl FnOnce(&crate::ir::ContractExpr<T, D>) -> Option<usize>,
+        length: impl FnOnce(&ContractExpr<T, D>) -> Option<usize>,
     ) -> Option<bool> {
-        let input = self.input(length)?;
-        if input.length().is_some_and(|n| *n != bytes.len()) {
-            return None;
+        match self {
+            Self::Scan(args) => args.check(bytes),
+            Self::Bytes(args) => args.check(bytes, length),
         }
-        Some(ValidCString::check_bytes(input.mode(), bytes))
     }
 
-    pub fn target(&self) -> &'a crate::ir::PropertyArg<T, D, R> {
+    pub fn target(&self) -> &'a PropertyArg<T, D, R> {
         match self {
             Self::Scan(args) => args.p,
             Self::Bytes(args) => args.p,
@@ -150,7 +144,7 @@ impl<'a, T, D, R> super::ValidCStringArgs<'a, T, D, R> {
     /// An explicit length must resolve before selecting a bounded check.
     pub fn input<N>(
         &self,
-        length: impl FnOnce(&crate::ir::ContractExpr<T, D>) -> Option<N>,
+        length: impl FnOnce(&ContractExpr<T, D>) -> Option<N>,
     ) -> Option<CStrInput<N>> {
         match self {
             Self::Scan(_) => Some(CStrInput::Prefix),
@@ -160,34 +154,50 @@ impl<'a, T, D, R> super::ValidCStringArgs<'a, T, D, R> {
 }
 
 impl<T, D, R> super::ValidCStringScanArgs<'_, T, D, R> {
-    pub(super) fn condition<L: Logic>(
-        &self,
-        logic: &L,
-        evidence: ValidCStringEvidence<L::Int>,
-    ) -> Option<L::Bool>
+    /// Supply the complete sequence in read order. An incomplete read stays unresolved.
+    pub fn check(&self, bytes: &[u8]) -> Option<bool> {
+        Some(ValidCString::check_bytes(CStrMode::Prefix, bytes))
+    }
+    pub fn check_symbolic<L: Logic>(&self, logic: &L, bytes: &[L::Int]) -> Option<L::Bool>
     where
         L::Bool: std::ops::Not<Output = L::Bool>,
     {
-        let mode = CStrMode::Prefix;
-        Some(mode.condition(
-            evidence.bytes.iter().map(|v| logic.equal(v, &logic.zero())),
+        Some(CStrMode::Prefix.condition(
+            bytes.iter().map(|b| logic.equal(b, &logic.zero())),
             !logic.truth(),
         ))
     }
 }
 
 impl<T, D, R> super::ValidCStringBytesArgs<'_, T, D, R> {
-    pub(super) fn condition<L: Logic>(
+    /// Supply the complete sequence in read order. An incomplete read stays unresolved.
+    pub fn check(
+        &self,
+        bytes: &[u8],
+        length: impl FnOnce(&ContractExpr<T, D>) -> Option<usize>,
+    ) -> Option<bool> {
+        if length(self.n)? != bytes.len() {
+            return None;
+        }
+        Some(ValidCString::check_bytes(
+            ValidCString::bounded((), self.with_nul).mode(),
+            bytes,
+        ))
+    }
+    pub fn check_symbolic<L: Logic>(
         &self,
         logic: &L,
-        evidence: ValidCStringEvidence<L::Int>,
+        bytes: &[L::Int],
+        length: impl FnOnce(&ContractExpr<T, D>) -> Option<usize>,
     ) -> Option<L::Bool>
     where
         L::Bool: std::ops::Not<Output = L::Bool>,
     {
-        let mode = ValidCString::bounded((), self.with_nul).mode();
-        Some(mode.condition(
-            evidence.bytes.iter().map(|v| logic.equal(v, &logic.zero())),
+        if length(self.n)? != bytes.len() {
+            return None;
+        }
+        Some(ValidCString::bounded((), self.with_nul).mode().condition(
+            bytes.iter().map(|b| logic.equal(b, &logic.zero())),
             !logic.truth(),
         ))
     }

@@ -10,12 +10,12 @@ pub enum SliceShape<I> {
 pub type SliceResult<'a, I> = SliceShape<&'a I>;
 
 /// Resolve only when the result and slice share an allocation.
-pub struct SliceOffsetEvidence<I> {
+pub struct SliceOffsetEvidence<I, N = I> {
     pub result_addr: I,
     pub slice_addr: I,
     pub start: I,
     pub stride: I,
-    pub shape: SliceShape<I>,
+    pub shape: SliceShape<N>,
 }
 
 impl SliceOffset {
@@ -59,7 +59,7 @@ impl SliceOffset {
 
 impl<T, D, R> super::SliceOffsetArgs<'_, T, D, R> {
     /// Checked when the index is normalized and the result shape is known.
-    pub(super) fn condition<L: Logic>(
+    pub fn check_symbolic<L: Logic>(
         &self,
         logic: &L,
         evidence: SliceOffsetEvidence<L::Int>,
@@ -78,6 +78,23 @@ impl<T, D, R> super::SliceOffsetArgs<'_, T, D, R> {
             &evidence.start,
             &evidence.stride,
             shape,
+        ))
+    }
+}
+
+impl<T, D, R> super::SliceOffsetArgs<'_, T, D, R> {
+    /// Return None unless the result and the slice share an allocation.
+    pub fn check(
+        &self,
+        resolve: impl FnOnce(&Self) -> Option<SliceOffsetEvidence<u64, usize>>,
+    ) -> Option<bool> {
+        let e = resolve(self)?;
+        Some(SliceOffset::check(
+            e.result_addr,
+            e.slice_addr,
+            e.start,
+            e.stride,
+            e.shape,
         ))
     }
 }

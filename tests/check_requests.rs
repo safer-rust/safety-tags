@@ -1,11 +1,11 @@
 use safety_tags::{
     PropertyKind,
     formula::Logic,
+    intrinsic::Allocation,
     ir::{ContractExpr, Property, PropertyArg},
     spec::{
-        Allocated, AllocatedArgs, AllocatedEvidence, CheckRequest, InBoundArgs,
-        InBoundPointerEvidence, InBoundSliceArgs, InBoundSliceEvidence, IndexInBound,
-        IndexInBoundEvidence, SizeArgs, SizeBytesEvidence, SizeSizednessEvidence, SliceSelection,
+        Allocated, AllocatedArgs, AllocatedEvidence, CheckRequest, InBoundArgs, InBoundSliceArgs,
+        IndexInBound, SizeArgs, SliceSelection,
     },
 };
 
@@ -160,56 +160,48 @@ fn range(
     })
 }
 
+fn allocation(p: &PropertyArg<u8, u8, u8>) -> Option<Allocation> {
+    let addr = u64::try_from(number(p.expr()?)?).ok()?;
+    Some(match addr.checked_sub(100) {
+        Some(offset_bytes) => Allocation::Region {
+            size_bytes: 16,
+            offset_bytes,
+        },
+        None => Allocation::Rejected,
+    })
+}
+
 fn check(request: CheckRequest<'_, u8, u8, u8>) -> Option<bool> {
-    let pointer = |pointer, extent| InBoundPointerEvidence {
-        base: 100,
-        size: 16,
-        pointer,
-        extent,
-        backward: false,
-    };
+    let count = |e: &ContractExpr<u8, u8>| number(e)?.try_into().ok();
+    let size = |t: &u8| Some(u64::from(*t));
+    let index =
+        |e: &ContractExpr<u8, u8>| Some(SliceSelection::Element(number(e)?.try_into().ok()?));
     match request {
-        CheckRequest::IndexInBound(args) => args.check_symbolic(
-            &Concrete,
-            IndexInBoundEvidence::Element {
-                index: number(args.index.expr()?)?,
-                len: number(args.len)?,
-            },
-        ),
-        CheckRequest::Size(SizeArgs::Sizedness(args)) => args.check_symbolic(
-            &Concrete,
-            SizeSizednessEvidence {
-                bytes: Some(args.t.into()),
-                dynamically_sized: false,
-            },
-        ),
-        CheckRequest::Size(SizeArgs::Bytes(args)) => args.check_symbolic(
-            &Concrete,
-            SizeBytesEvidence {
-                actual: args.t.into(),
-                expected: number(args.bytes)?,
-            },
-        ),
+        CheckRequest::IndexInBound(args) => {
+            args.check(|p| index(p.expr()?), |len| number(len)?.try_into().ok())
+        }
+        CheckRequest::Size(SizeArgs::Sizedness(args)) => args.check(|t| Some((size(t), false))),
+        CheckRequest::Size(SizeArgs::Bytes(args)) => args.check(size, count),
         CheckRequest::InBound(InBoundArgs::Pointer(args)) => {
-            args.check_symbolic(&Concrete, pointer(number(args.p.expr()?)?, 1))
+            args.check(false, |_| Some(1), allocation)
         }
         CheckRequest::InBound(InBoundArgs::TypedPointer(args)) => {
-            let bytes = extent(args.t, args.count, args.count_default)?;
-            args.check_symbolic(&Concrete, pointer(number(args.p.expr()?)?, bytes))
+            args.check(false, size, count, allocation)
         }
-        CheckRequest::InBound(InBoundArgs::Slice(args)) if number(args.slice)? == 100 => args
-            .check_symbolic(
-                &Concrete,
-                InBoundSliceEvidence {
-                    selection: SliceSelection::Element(number(args.index)?),
-                    len: 4,
-                },
-            ),
+        CheckRequest::InBound(InBoundArgs::Slice(args)) => {
+            args.check(|s| (number(s)? == 100).then_some(4), index)
+        }
         CheckRequest::Allocated(AllocatedArgs::Elements(args)) => {
-            args.check_symbolic(&Concrete, range(args.p, args.t, args.n, args.n_default)?)
+            args.check(size, count, allocation)
         }
-        CheckRequest::Allocated(AllocatedArgs::Allocator(args)) if args.allocator == "Global" => {
-            args.check_symbolic(&Concrete, range(args.p, args.t, args.n, args.n_default)?)
+        CheckRequest::Allocated(AllocatedArgs::Allocator(args)) => {
+            args.check(size, count, |p, name| {
+                if name == "Global" {
+                    allocation(p)
+                } else {
+                    None
+                }
+            })
         }
         _ => None,
     }
@@ -271,6 +263,20 @@ fn inbound_index_access_recovers_the_declared_slice_form() {
         vec![PropertyArg::Expr(ContractExpr::Const(100))],
     );
     assert_eq!(pointer.check(check), Some(true));
+    use safety_tags::spec::{CheckKind, find_spec};
+    let spec = find_spec("InBound").unwrap();
+    assert_eq!(
+        spec.bind_args(&property).unwrap().check_kind(),
+        CheckKind::Predicate
+    );
+    assert_eq!(
+        spec.bind_args(&pointer).unwrap().check_kind(),
+        CheckKind::Intrinsic
+    );
+    assert_eq!(
+        find_spec("Typed").unwrap().checks,
+        &[CheckKind::Evidence; 2]
+    );
     let typed = Property::<u8, u8, u8>::new_atom(
         PropertyKind::InBound,
         vec![
@@ -387,10 +393,9 @@ fn external_host_checks_declared_allocation_operands() {
             panic!("expected Allocated request");
         };
         assert_eq!(
-            args.check_symbolic(
-                &Concrete,
-                range(args.p, args.t, args.n, args.n_default).unwrap()
-            ),
+            range(args.p, args.t, args.n, args.n_default)
+                .unwrap()
+                .check_symbolic(&Concrete),
             Some(expected)
         );
         assert_eq!(check(request), Some(expected));
@@ -408,10 +413,17 @@ fn external_host_checks_declared_allocation_operands() {
     };
     assert_eq!(elements.n_default, 1);
     assert_eq!(
-        elements.check_symbolic(
-            &Concrete,
-            range(elements.p, elements.t, elements.n, elements.n_default).unwrap()
+        elements.check(
+            |t| Some((*t).into()),
+            |_| panic!("default count should bypass evaluation"),
+            allocation
         ),
+        Some(true)
+    );
+    assert_eq!(
+        range(elements.p, elements.t, elements.n, elements.n_default)
+            .unwrap()
+            .check_symbolic(&Concrete),
         Some(true)
     );
 }
@@ -431,26 +443,22 @@ fn storage_conditions_guard_allocation_and_initialized_prefix() {
             p.check_using(
                 || true,
                 |request| match request {
-                    CheckRequest::Allocated(AllocatedArgs::Pointer(args)) => args.check_symbolic(
-                        &Concrete,
-                        AllocatedEvidence {
-                            storage_accepted: self.live,
-                            base: 100,
-                            size: 4,
-                            address: 100,
-                            access_bytes: self.count,
-                        },
-                    ),
-                    CheckRequest::Init(InitArgs::Pointer(args)) => args.check_symbolic(
-                        &Concrete,
-                        InitEvidence {
-                            live: self.live,
-                            maybe_uninit: self.maybe_uninit,
-                            initialized: 4,
-                            offset: 0,
-                            count: self.count,
-                        },
-                    ),
+                    CheckRequest::Allocated(AllocatedArgs::Pointer(_)) => AllocatedEvidence {
+                        storage_accepted: self.live,
+                        base: 100,
+                        size: 4,
+                        address: 100,
+                        access_bytes: self.count,
+                    }
+                    .check_symbolic(&Concrete),
+                    CheckRequest::Init(InitArgs::Pointer(_)) => InitEvidence {
+                        live: self.live,
+                        maybe_uninit: self.maybe_uninit,
+                        initialized: 4,
+                        offset: 0,
+                        count: self.count,
+                    }
+                    .check_symbolic(&Concrete),
                     _ => None,
                 },
             )
@@ -688,14 +696,13 @@ fn owning_signatures_accept_evidence_on_the_selected_form() {
 
 #[test]
 fn string_signatures_match_rust_predicates() {
-    use safety_tags::spec::{
-        ValidCStringArgs, ValidCStringEvidence, ValidStringArgs, ValidStringEvidence,
-    };
+    use safety_tags::spec::{ValidCStringArgs, ValidStringArgs};
 
     for bytes in [&b""[..], b"x", b"x\0", b"\0x\0", b"\xff"] {
         let p = PropertyArg::Expr(ContractExpr::Const(100));
         let n = PropertyArg::Expr(ContractExpr::Const(bytes.len() as u128));
-        let terms = || bytes.iter().copied().map(i64::from).collect();
+        let terms: Vec<_> = bytes.iter().copied().map(i64::from).collect();
+        let length = |n: &ContractExpr<u8, u8>| number(n)?.try_into().ok();
         for (tag, operands) in [
             (PropertyKind::ValidString, vec![p.clone()]),
             (
@@ -724,13 +731,13 @@ fn string_signatures_match_rust_predicates() {
                 || true,
                 |request| match request {
                     CheckRequest::ValidCString(ValidCStringArgs::Bytes(args)) => {
-                        args.check_symbolic(&Concrete, ValidCStringEvidence { bytes: terms() })
+                        args.check_symbolic(&Concrete, &terms, length)
                     }
                     CheckRequest::ValidString(ValidStringArgs::Bytes(args)) => {
-                        args.check_symbolic(&Concrete, ValidStringEvidence { bytes: terms() })
+                        args.check_symbolic(&Concrete, &terms, length)
                     }
                     CheckRequest::ValidString(ValidStringArgs::Iterator(args)) => {
-                        args.check_symbolic(&Concrete, ValidStringEvidence { bytes: terms() })
+                        args.check_symbolic(&Concrete, &terms)
                     }
                     _ => None,
                 },
@@ -738,4 +745,128 @@ fn string_signatures_match_rust_predicates() {
             assert_eq!(symbolic, Some(direct), "{tag:?} on {bytes:?}");
         }
     }
+}
+
+#[test]
+fn bounded_string_checks_reject_incomplete_symbolic_reads() {
+    use safety_tags::spec::{ValidCStringArgs, ValidStringArgs};
+    let p = PropertyArg::Expr(ContractExpr::Const(100));
+    let n = PropertyArg::Expr(ContractExpr::Const(3));
+    for (tag, args) in [
+        (PropertyKind::ValidCString, vec![p.clone(), n.clone()]),
+        (PropertyKind::ValidString, vec![p, PropertyArg::Ty(1), n]),
+    ] {
+        let property = Property::<u8, u8, u8>::new_atom(tag, args);
+        let check = |length| {
+            property.check_using(
+                || true,
+                |request| match request {
+                    CheckRequest::ValidCString(ValidCStringArgs::Bytes(a)) => {
+                        a.check_symbolic(&Concrete, &[65, 0], |_| length)
+                    }
+                    CheckRequest::ValidString(ValidStringArgs::Bytes(a)) => {
+                        a.check_symbolic(&Concrete, &[65, 0], |_| length)
+                    }
+                    _ => panic!("expected a bounded byte sequence"),
+                },
+            )
+        };
+        assert_eq!(check(Some(3)), None);
+        assert_eq!(check(None), None);
+    }
+}
+
+#[test]
+fn declared_allocator_and_count_reach_the_memory_query() {
+    let p = property(4);
+    let AllocatedArgs::Allocator(args) = AllocatedArgs::from_property(&p).unwrap() else {
+        panic!("missing allocator")
+    };
+    let size = |t: &u8| Some(u64::from(*t));
+    assert_eq!(
+        args.check(size, |_| None, |_, _| panic!("unknown count")),
+        None
+    );
+    assert_eq!(
+        args.check(
+            size,
+            |n| number(n)?.try_into().ok(),
+            |p, name| {
+                assert_eq!(name, "Global");
+                assert_eq!(number(p.expr()?)?, 100);
+                Some(Allocation::Rejected)
+            }
+        ),
+        Some(false)
+    );
+}
+
+#[test]
+fn numeric_terms_use_the_same_comparison_for_symbolic_and_concrete_operands() {
+    use safety_tags::{
+        ir::{NumericPredicate, RelOp},
+        spec::ComparisonOperands,
+    };
+    let pred = NumericPredicate::new(ContractExpr::Const(4), RelOp::Lt, ContractExpr::Const(4));
+    let p = Property::<u8, u8, u8>::new_atom(
+        PropertyKind::ValidNum,
+        vec![PropertyArg::Predicates(vec![pred.clone(), pred])],
+    );
+    let Some(CheckRequest::ValidNum(args)) = CheckRequest::from_property(&p) else {
+        panic!("missing numeric comparison")
+    };
+    for exclusive_end in [false, true] {
+        let resolve = |p: &NumericPredicate<u8, u8>| {
+            Some(ComparisonOperands {
+                lhs: number(&p.lhs)?,
+                rhs: number(&p.rhs)?,
+                exclusive_end,
+            })
+        };
+        assert_eq!(args.check(resolve), Some(exclusive_end));
+        assert_eq!(args.check_symbolic(&Concrete, resolve), args.check(resolve));
+        let mut one = Some(ComparisonOperands {
+            lhs: 4,
+            rhs: 4,
+            exclusive_end,
+        });
+        assert_eq!(args.check_symbolic(&Concrete, |_| one.take()), None);
+    }
+}
+
+#[test]
+fn initialized_elements_use_the_declared_type_count_and_prefix() {
+    use safety_tags::{intrinsic::Initialized, spec::InitArgs};
+    let contract = Property::<u8, u8, u8>::new_atom(
+        PropertyKind::Init,
+        vec![
+            PropertyArg::Expr(ContractExpr::Const(100)),
+            PropertyArg::Ty(4),
+            PropertyArg::Expr(ContractExpr::Const(2)),
+        ],
+    );
+    let Some(CheckRequest::Init(InitArgs::Elements(args))) = CheckRequest::from_property(&contract)
+    else {
+        panic!("missing Init elements")
+    };
+    let check = |live, maybe_uninit, initialized| {
+        args.check(
+            |n| number(n)?.try_into().ok(),
+            |p, t| {
+                assert_eq!(p.expr(), Some(&ContractExpr::Const(100)));
+                assert_eq!(*t, 4);
+                Some(Initialized {
+                    live,
+                    maybe_uninit,
+                    initialized,
+                    offset: 1,
+                })
+            },
+        )
+    };
+    assert_eq!(check(true, false, 3), Some(true));
+    assert_eq!(check(false, false, 3), Some(false));
+    assert_eq!(check(false, true, 3), Some(true));
+    assert_eq!(check(false, true, 2), Some(false));
+    assert_eq!(args.check(|_| None, |_, _| panic!("unknown count")), None);
 }

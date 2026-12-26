@@ -108,18 +108,28 @@ the public tag names and supported expression operators.
 ## Where to add a tag
 
 Edit the `define_properties!` invocation in [src/spec.rs](../src/spec.rs).
-For example, these declarations define the address checks used by RAPx.
+Each signature names the entry point a verifier uses after binding.
 
 ```rust,ignore
-Null(p: Target): Precond => check(NullEvidence<I>);
-NonNull(p: Target): Precond => check(NonNullEvidence<I>);
-Align(p: Target, T: Ty): Precond => check(AlignEvidence<I>);
+NonNull(p: Target): Precond => predicate(NonNullArgs::check);
+Allocated(p: Target, T: Ty, n: Expr = 1): Precond => intrinsic(AllocatedElementsArgs::check);
+Typed(p: Target): Precond => check(TypedPointerEvidence<'_, T>);
 ```
+
+- `predicate` evaluates resolved operands using a Rust predicate.
+- `intrinsic` queries the verifier's memory, lifetime, type or resource model.
+- `check` takes structured evidence for a semantic rule such as type validity.
+
+Inspect `PropertySpec::checks` to see the category for each signature.
+After binding, `NamedPropertyArgs::check_kind()` returns the selected
+[`CheckKind`](../src/spec/signature.rs). A tool can support individual
+signatures without implementing a global host interface.
 
 Every overload shares the roles after the signature. The first role is the
 default. For example, `Init` declares `Precond | Hazard | Option`.
-Each signature ends with a semicolon. Implement the checks as ordinary
-Rust methods on the tag type. For example, [Init](../src/spec/init.rs)
+Each signature ends with a semicolon. Implement the rule on the tag and
+bind its operands in the corresponding `Args::check`. CI checks links to
+these methods and compiles the adapters and integration tests. For example, [Init](../src/spec/init.rs)
 combines integer bounds with evidence about writes.
 
 | Attribute | Meaning |
@@ -168,26 +178,19 @@ recognize `TobeSpecified` in the standard library data. It maps to the internal
 
 Write each overload as a complete declaration in `spec.rs`. Group the
 signatures under one doc comment. Repeat the tag name and roles in the
-same order and declare the evidence type on every signature. The macro
-checks the declarations and registers a single tag.
+same order. The macro groups signatures by the name of their argument
+view or evidence type.
 
 ```rust,ignore
-/// The selected bytes form valid UTF-8.
-ValidString(p: Target, T: Ty, n: Expr): Precond | Hazard => check(ValidStringBytesEvidence<I>);
-ValidString(p: Target): Precond | Hazard => check(ValidStringIteratorEvidence<I>);
+InBound(p: Target): Precond => intrinsic(InBoundPointerArgs::check);
+InBound(slice: Target, index: Expr): Precond [index_access] => predicate(InBoundSliceArgs::check);
+InBound(p: Target, T: Ty, count: Expr = 1): Precond => intrinsic(InBoundTypedPointerArgs::check);
 ```
 
-Name each evidence type `<Tag><Variant>Evidence`. For example,
-`ValidStringBytesEvidence<I>` selects `ValidStringArgs::Bytes` and
-`ValidStringBytesArgs`. A Rust alias lets two forms share an evidence
-layout while retaining distinct argument types.
-
-```rust,ignore
-/// Check the pointer extent or a slice selection.
-InBound(p: Target): Precond => check(InBoundPointerEvidence<I>);
-InBound(slice: Target, index: Expr): Precond [index_access] => check(InBoundSliceEvidence<I>);
-InBound(p: Target, T: Ty, count: Expr = 1): Precond => check(InBoundTypedPointerEvidence<I>);
-```
+Use `<Tag><Variant>Args::check` for direct methods. For example,
+`InBoundSliceArgs::check` selects `InBoundArgs::Slice`. For evidence-based
+rules use `<Tag><Variant>Evidence`. A Rust alias lets two forms share an
+evidence layout while retaining distinct argument types.
 
 After overload resolution, [InBound](../src/spec/in_bound.rs) treats the
 `(Target, Expr)` form as a slice access, including range selections.
@@ -310,11 +313,19 @@ The closure receives the selected signature and its bound operands.
 
 ```rust,ignore
 let verdict = property.check(|request| match request {
-    CheckRequest::NonNull(args) => Some(NonNull::check(address(args.p)?)),
+    CheckRequest::NonNull(args) => args.check(address),
+    CheckRequest::Allocated(AllocatedArgs::Elements(args)) =>
+        args.check(size_of, eval_count, allocation),
     CheckRequest::NoPadding(args) => args.check_evidence(layout(args.t)?),
     _ => None,
 });
 ```
+
+For `Allocated(p, T, n)`, the library passes `T` to `size_of`, the
+explicit count expression to `eval_count`, and `p` to `allocation`.
+An omitted count uses the declared default. An unresolved count stays
+unknown. The allocator overload also passes its allocator name to the
+query. See [the reference adapter](../tests/check_requests.rs).
 
 Return `None` for missing facts and unsupported forms. Any unresolved atom
 makes the entire tree unresolved, even in a disjunction. The library handles
@@ -335,21 +346,18 @@ result under the entry premises and path constraints.
 ```rust,ignore
 let condition = property.check_using(|| logic.truth(), |request| match request {
     CheckRequest::InBound(InBoundArgs::Slice(args)) => {
-        let evidence = InBoundSliceEvidence {
-            selection: selection(args.index)?,
-            len: slice_len(args.slice)?,
-        };
-        args.check_symbolic(logic, evidence)
+        Some(InBound::check_slice(logic, &selection(args.index)?, &slice_len(args.slice)?))
     }
     _ => None,
 });
 ```
 
 The `[index_access]` lowering recovers the slice and index from a combined
-IR expression. Each `check_symbolic` takes the evidence type declared for
-that signature. See the [integration tests](../tests/check_requests.rs).
+IR expression. Use a tag's symbolic formula for solver terms. For
+evidence-based checks, `args.check_symbolic(logic, evidence)` lifts a known
+verdict into the solver's boolean algebra.
 
-In the catalog, `I` denotes the integer term of [`Logic`](../src/logic/formula.rs).
+In [`Logic`](../src/logic/formula.rs), `Int` denotes the verifier's integer term.
 `Align` needs `Logic::remainder` and `ValidString` needs `Logic::utf8_valid`.
 Both default to `None`. `T`, `D` and `R` identify types, definitions and regions.
 An ambiguous signature, `TobeSpecified` or a verifier-internal obligation
@@ -357,6 +365,8 @@ has no public check request.
 
 #### Symbolic storage conditions
 
+For symbolic storage, call `AllocatedEvidence::check_symbolic` or
+`InitEvidence::check_symbolic` with the verifier's logic.
 Use `bool` for known storage facts. When storage depends on the execution
 path, use `EvidenceBool<L::Bool>` as the evidence parameter `B`.
 Supply `EvidenceBool::Symbolic(condition)` for a pending proof or
@@ -374,75 +384,80 @@ translating the generated conditions to machine integers.
 
 #### Checking the same function with three verifiers
 
-The [RAPx](../examples/rapx/src/lib.rs), [Kani](../examples/kani/range.rs) and
-[Verus](../examples/verus/range.rs) examples each declare both
+The [RAPx](../demo/rapx/src/lib.rs), [Kani](../demo/kani/range.rs) and
+[Verus](../demo/verus/range.rs) examples each declare both
 `#[safety::requires(ValidNum(len > 0))]` and
 `#[safety::ensures(IndexInBound(index, len) if return)]`.
-RAPx reads these attributes directly. The [Kani adapter](../examples/kani/adapter/lib.rs)
+RAPx reads these attributes directly. The [Kani adapter](../demo/kani/adapter/lib.rs)
 calls `IndexInBound::check_index` in the generated postcondition. The
-[Verus adapter](../examples/verus/adapter/lib.rs) inserts the expression from
+[Verus adapter](../demo/verus/adapter/lib.rs) inserts the expression from
 `IndexInBound::index_expr` into a native specification. The separate
-[Kani harnesses](../examples/kani/proof.rs) and [Verus proofs](../examples/verus/memory.rs)
+[Kani harnesses](../demo/kani/proof.rs) and [Verus proofs](../demo/verus/memory.rs)
 check memory predicates with explicitly supplied operands.
 
-#### Evidence by declaration
+#### Checks by declaration
 
-| Declaration | Evidence type | Required facts |
+| Declaration | Method or evidence type | Required inputs |
 | --- | --- | --- |
 | `Alias(p)` | `AliasEvidence` | Read, copy, ownership transfer or live borrow evidence |
-| `Align(p, T)` | `AlignEvidence` | Address of `args.p` and positive alignment of `args.t` |
-| `Alive(p)` | `AliveStorageEvidence` | Dangling and storage facts for `args.p` |
-| `Alive(p, lifetime)` | `AliveLifetimeEvidence` | Storage facts and whether the source outlives the requested lifetime |
-| `Allocated(p)` | `AllocatedPointerEvidence` | Storage acceptance, allocation base and size, address and inferred access size in bytes |
-| `Allocated(p, T[, n])` | `AllocatedElementsEvidence` | Same range facts for `n` elements of `T`, defaulting to one |
-| `Allocated(p, T[, n], allocator)` | `AllocatedAllocatorEvidence` | Same range facts with storage acceptance for the named allocator |
-| `AtomicUpdate(T)` | `AtomicUpdateEvidence` | Unsynchronized fields, atomic updates and plain writes |
-| `ContainNoType(T, excluded, ...)` | `ContainNoTypeEvidence` | Whether any excluded type occurs, including nested fields |
-| `InBound(p)` | `InBoundPointerEvidence` | Allocation base and size, pointer, extent and direction |
-| `InBound(p, T[, count])` | `InBoundTypedPointerEvidence` | Same region facts, with extent computed from the type and count |
-| `InBound(slice, index)` | `InBoundSliceEvidence` | Element or range selection and slice length |
-| `IndexInBound(index, len)` | `IndexInBoundEvidence` | Element or normalized range, length and whether the range may be empty |
-| `IndicesDisjoint(left, right)` | `IndicesDisjointEvidence` | Two ranges in the same index domain, with exclusive ends |
-| `IndicesInBound(indices, len)` | `IndicesInBoundEvidence` | Every selection in the array and the indexed slice length |
-| `Init(p)` | `InitPointerEvidence` | Liveness, slot kind, initialized prefix, offset and inferred count in the same unit |
-| `Init(p, T[, n])` | `InitElementsEvidence` | Prefix valid for `T` and the requested element range |
-| `NoInternalMut(T)` | `NoInternalMutEvidence` | Plain writes and atomic updates |
+| `Align(p, T)` | `AlignArgs::check` | Address of `args.p` and positive alignment of `args.t` |
+| `Alive(p)` | `AliveStorageArgs::check` | Dangling and storage facts for `args.p` |
+| `Alive(p, lifetime)` | `AliveLifetimeArgs::check` | Storage facts and whether the source outlives the requested lifetime |
+| `Allocated(p)` | `AllocatedPointerArgs::check` | Inferred access size in bytes and a provenance-aware `Allocation` query |
+| `Allocated(p, T[, n])` | `AllocatedElementsArgs::check` | Element size, explicit count evaluator and allocation query |
+| `Allocated(p, T[, n], allocator)` | `AllocatedAllocatorArgs::check` | Same inputs with an allocation query that checks the named allocator |
+| `AtomicUpdate(T)` | `AtomicUpdateArgs::check` | Unsynchronized fields, atomic updates and plain writes |
+| `ContainNoType(T, excluded, ...)` | `ContainNoTypeArgs::check` | Whether any excluded type occurs, including nested fields |
+| `InBound(p)` | `InBoundPointerArgs::check` | Allocation size, pointer offset, byte extent and direction |
+| `InBound(p, T[, count])` | `InBoundTypedPointerArgs::check` | Same region facts, with extent computed from the type and count |
+| `InBound(slice, index)` | `InBoundSliceArgs::check` | Element or range selection and slice length |
+| `IndexInBound(index, len)` | `IndexInBoundArgs::check` | Element or normalized half-open range and length |
+| `IndicesDisjoint(left, right)` | `IndicesDisjointArgs::check` | Two ranges in the same index domain, with exclusive ends |
+| `IndicesInBound(indices, len)` | `IndicesInBoundArgs::check` | Every selection in the array and the indexed slice length |
+| `Init(p)` | `InitPointerArgs::check` | Liveness, slot kind, initialized prefix, offset and inferred count in the same unit |
+| `Init(p, T[, n])` | `InitElementsArgs::check` | Prefix valid for `T` and the requested element range |
+| `NoInternalMut(T)` | `NoInternalMutArgs::check` | Plain writes and atomic updates |
 | `NoPadding(T)` | `NoPaddingEvidence` | Scalar, field layout or array element facts |
-| `NoRawPtr(T)` | `NoRawPtrEvidence` | Whether the type contains a raw pointer |
-| `NonNull(p)` | `NonNullEvidence` | Address of `args.p` |
-| `NonOverlap(indices)` | `NonOverlapIndicesEvidence` | All index ranges or all reference ranges as (address, byte length) pairs |
-| `NonOverlap(left, right)` | `NonOverlapPointersEvidence` | Both addresses and the inferred element size |
-| `NonOverlap(left, right, T)` | `NonOverlapTypedPointersEvidence` | Both addresses and the size of `T` |
-| `NonOverlap(left, right, T, n)` | `NonOverlapElementsEvidence` | Both addresses, the size of `T` and the element count |
-| `NonVolatile(p[, T, n])` | `NonVolatileEvidence` | Volatility of the requested range |
-| `Null(p)` | `NullEvidence` | Address of `args.p` |
-| `Opened(fd)` | `OpenedEvidence` | Descriptor sign and known open state |
+| `NoRawPtr(T)` | `NoRawPtrArgs::check` | Whether the type contains a raw pointer |
+| `NonNull(p)` | `NonNullArgs::check` | Address of `args.p` |
+| `NonOverlap(indices)` | `NonOverlapIndicesArgs::check` | All index ranges or all reference ranges as (address, byte length) pairs |
+| `NonOverlap(left, right)` | `NonOverlapPointersArgs::check` | Both addresses and their inferred byte extents |
+| `NonOverlap(left, right, T)` | `NonOverlapTypedPointersArgs::check` | Both addresses and the size of `T` |
+| `NonOverlap(left, right, T, n)` | `NonOverlapElementsArgs::check` | Both addresses, the size of `T` and the element count |
+| `NonVolatile(p[, T, n])` | `NonVolatileArgs::check` | Volatility of the requested range |
+| `Null(p)` | `NullArgs::check` | Address of `args.p` |
+| `Opened(fd)` | `OpenedArgs::check` | Descriptor sign and known open state |
 | `Owning(p)` | `OwningPointerEvidence` | Storage, origin and competing owners |
 | `Owning(p, T)` | `OwningTypedPointerEvidence` | Ownership facts for the specified pointee type |
 | `Owning(p, T, n)` | `OwningElementsEvidence` | Ownership facts for the requested elements |
-| `Pinned(p, lifetime)` | `PinnedEvidence` | Nullness and address stability for the requested lifetime |
+| `Pinned(p, lifetime)` | `PinnedArgs::check` | Nullness and address stability for the requested lifetime |
 | `PtrFrom(p, T)` | `PtrFromEvidence` | Matching transfer shares and whether the operation reconstructs an owner |
-| `RefSend(T)` | `RefSendEvidence` | Whether any shared mutation is unsynchronized |
-| `Size(T, sizedness)` | `SizeSizednessEvidence` | Known byte size and whether the type is dynamically sized |
-| `Size(T, bytes)` | `SizeBytesEvidence` | Actual and expected byte counts |
-| `SliceOffset(result, slice, index)` | `SliceOffsetEvidence` | Addresses in the same allocation, normalized start, element stride and result shape |
+| `RefSend(T)` | `RefSendArgs::check` | Whether any shared mutation is unsynchronized |
+| `Size(T, sizedness)` | `SizeSizednessArgs::check` | Known byte size and whether the type is dynamically sized |
+| `Size(T, bytes)` | `SizeBytesArgs::check` | Actual and expected byte counts |
+| `SliceOffset(result, slice, index)` | `SliceOffsetArgs::check` | Addresses in the same allocation, normalized start, element stride and result shape |
 | `SubsliceTransmute(From, To)` | `SubsliceTransmuteEvidence` | Element types, licensed destination, SIMD relation, layouts and bit validity |
 | `Trait(T, bound)` | `TraitEvidence` | Copy, Sized and declared bound facts |
 | `Typed(p)` | `TypedPointerEvidence` | [TypedEvidence](../src/spec/typed.rs) for the inferred pointee |
 | `Typed(p, T[, n])` | `TypedElementsEvidence` | Type evidence for the requested elements of `T` |
 | `UniInternalMut(T)` | `UniInternalMutEvidence` | Plain writes, atomic updates and clonability |
-| `Unreachable()` | None | No operands |
-| `Unwrap(value, variant)` | `UnwrapEvidence` | Actual discriminant of `args.value` and expected discriminant of `args.variant` |
-| `ValidCString(p)` | `ValidCStringScanEvidence` | Readable prefix through the first NUL |
-| `ValidCString(p, n[, with_nul])` | `ValidCStringBytesEvidence` | Complete requested byte sequence |
-| `ValidNum(condition, ...)` | `ValidNumEvidence` | One pair of evaluated operands per lowered comparison, in order |
-| `ValidString(p)` | `ValidStringIteratorEvidence` | Complete byte sequence in iterator order |
-| `ValidString(p, T, n)` | `ValidStringBytesEvidence` | Complete byte sequence in address order |
+| `Unreachable()` | `UnreachableArgs::check` | No operands. The property tree supplies false automatically. |
+| `Unwrap(value, variant)` | `UnwrapArgs::check` | Actual discriminant of `args.value` and expected discriminant of `args.variant` |
+| `ValidCString(p)` | `ValidCStringScanArgs::check` | Readable prefix through the first NUL |
+| `ValidCString(p, n[, with_nul])` | `ValidCStringBytesArgs::check` | Complete requested byte sequence |
+| `ValidNum(condition, ...)` | `ValidNumArgs::check` | A resolver for each lowered comparison in declaration order |
+| `ValidString(p)` | `ValidStringIteratorArgs::check` | Complete byte sequence in iterator order |
+| `ValidString(p, T, n)` | `ValidStringBytesArgs::check` | Complete byte sequence in address order |
 | `ValidTransmute(From, To)` | `ValidTransmuteEvidence` | Type identity, layouts and allowed bit patterns |
 
+Normalize inclusive ranges before using `IndexInBoundArgs::check`. If a range must
+advance, use `IndexInBound::check_nonempty_range` on the normalized endpoints.
+
 The [incomplete checks](../src/spec/todo.rs) depend on the host's evidence.
-RAPx currently assumes `NonVolatile`. The generic dispatcher requires
-explicit volatility evidence. For `ValidNum`, evaluate each side with the
+RAPx currently assumes `NonVolatile`. The `NonVolatileArgs::check` method
+returns `None` when the access's volatility is unknown.
+
+For `ValidNum`, evaluate each side with the
 source type's arithmetic semantics. Set `ComparisonOperands::exclusive_end`
 only when the left operand represents a range's exclusive end. In that
 case `index < len` checks `end <= len`.
@@ -460,7 +475,7 @@ the actual and expected lengths. Bounds are checked separately.
 
 `AliveLifetimeArgs::lifetime` is a `LifetimeArg::Region` or
 `LifetimeArg::Named`. If its relation
-to the source is unknown, return `outlives: None`. Live storage alone cannot
+to the source is unknown, return `None` from the outlives query. Live storage alone cannot
 establish the requested lifetime.
 
 The verifier handles zero-sized accesses, concrete offsets, typed storage

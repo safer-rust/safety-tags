@@ -2,6 +2,7 @@ use super::Allocated;
 use super::helpers::order_predicates;
 use crate::formula::Logic;
 use crate::intrinsic::Allocation;
+use crate::ir::{ContractExpr, PropertyArg};
 
 /// Facts a host resolves from the source operands of an `Allocated` contract.
 pub struct AllocatedEvidence<I, B = bool> {
@@ -93,7 +94,7 @@ impl Allocated {
 }
 
 impl<I, B> AllocatedEvidence<I, B> {
-    pub(super) fn condition<L: Logic<Int = I>>(self, logic: &L) -> Option<L::Bool>
+    pub fn check_symbolic<L: Logic<Int = I>>(self, logic: &L) -> Option<L::Bool>
     where
         B: Into<super::EvidenceBool<L::Bool>>,
         L::Bool: std::ops::Not<Output = L::Bool>,
@@ -108,5 +109,42 @@ impl<I, B> AllocatedEvidence<I, B> {
                 &self.access_bytes,
             )
         }))
+    }
+}
+
+impl<T, D, R> super::AllocatedPointerArgs<'_, T, D, R> {
+    /// Resolve the inferred byte extent and the allocation containing the pointer.
+    pub fn check(
+        &self,
+        bytes: impl FnOnce(&PropertyArg<T, D, R>) -> Option<u64>,
+        allocation: impl FnOnce(&PropertyArg<T, D, R>) -> Option<Allocation>,
+    ) -> Option<bool> {
+        Allocated::check_bytes(self.p, bytes(self.p)?, allocation)
+    }
+}
+
+impl<T, D, R> super::AllocatedElementsArgs<'_, T, D, R> {
+    /// A missing count uses the declared default. An unresolved expression stays unknown.
+    pub fn check(
+        &self,
+        size: impl FnOnce(&T) -> Option<u64>,
+        count: impl FnOnce(&ContractExpr<T, D>) -> Option<u64>,
+        allocation: impl FnOnce(&PropertyArg<T, D, R>) -> Option<Allocation>,
+    ) -> Option<bool> {
+        let n = crate::intrinsic::count(self.n, self.n_default, count)?;
+        Allocated::check_elements(self.p, size(&self.t)?, n, allocation)
+    }
+}
+
+impl<T, D, R> super::AllocatedAllocatorArgs<'_, T, D, R> {
+    /// A missing count uses the declared default. An unresolved expression stays unknown.
+    pub fn check(
+        &self,
+        size: impl FnOnce(&T) -> Option<u64>,
+        count: impl FnOnce(&ContractExpr<T, D>) -> Option<u64>,
+        allocation: impl FnOnce(&PropertyArg<T, D, R>, &str) -> Option<Allocation>,
+    ) -> Option<bool> {
+        let n = crate::intrinsic::count(self.n, self.n_default, count)?;
+        Allocated::check_elements(self.p, size(&self.t)?, n, |p| allocation(p, self.allocator))
     }
 }

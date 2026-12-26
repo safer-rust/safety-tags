@@ -19,7 +19,7 @@ fn same_contract_and_body_in_all_three_examples() {
             .retain(|attr| attr.path().segments[0].ident == "safety");
         f
     };
-    let rapx = target("examples/rapx/src/lib.rs");
-    assert_eq!(target("examples/kani/range.rs"), rapx);
-    assert_eq!(target("examples/verus/range.rs"), rapx);
+    let rapx = target("demo/rapx/src/lib.rs");
+    assert_eq!(target("demo/kani/range.rs"), rapx);
+    assert_eq!(target("demo/verus/range.rs"), rapx);
 }

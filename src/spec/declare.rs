@@ -6,10 +6,10 @@ macro_rules! define_properties {
     ($(
         $(#[$doc:meta])+
         $kind:ident ($($first:tt)*)
-        : $role:ident $(| $other:ident)* $([$first_lowering:ident])? => check $(($evidence:ty))?;
+        : $role:ident $(| $other:ident)* $([$first_lowering:ident])? => $rule:ident $arg:tt;
         $(
             $name:ident ($($params:tt)*)
-            : $next:ident $(| $more:ident)* $([$lowering:ident])? => check($form_ty:ty);
+            : $next:ident $(| $more:ident)* $([$lowering:ident])? => $next_rule:ident $form:tt;
         )*
     )*) => {
         $(
@@ -18,8 +18,8 @@ macro_rules! define_properties {
         define_properties!(@registry $(
             $(#[$doc])+
             $kind [
-                ($($first)*) $([$first_lowering])? => check $(($evidence))?;
-                $(($($params)*) $([$lowering])? => check($form_ty);)*
+                ($($first)*) $([$first_lowering])? => $rule $arg;
+                $(($($params)*) $([$lowering])? => $next_rule $form;)*
             ] : $role $(| $other)*;
         )*);
     };
@@ -37,7 +37,7 @@ macro_rules! define_properties {
         $(#[$doc:meta])+
         $kind:ident
         [$(($($params:tt)*) $([$lowering:ident])?
-            => check $(($evidence:ty))?;)+]
+            => $rule:ident $arg:tt;)+]
         : $role:ident $(| $other:ident)*;
     )*) => {
         /// Safety predicates recognized by RAPx, including internal proof obligations.
@@ -95,8 +95,7 @@ macro_rules! define_properties {
         $(
             $(#[$doc])*
             $(
-                #[doc = concat!("\n\n`", stringify!($kind($($params)*)), "`"
-                    $(, " → `", stringify!($evidence), "`")?)]
+                #[doc = concat!("\n\n`", stringify!($kind($($params)*)), "` → ", define_properties!(@link $rule $arg))]
             )*
             pub struct $kind;
         )*
@@ -109,15 +108,23 @@ macro_rules! define_properties {
                 forms: &[$(&define_properties!(@form $($params)*)),*],
                 parameter_names: &[$(&define_properties!(@names $($params)*)),*],
                 lowerings: &[ $(define_properties!(@lowering $($lowering)?)),* ],
+                checks: &[$(define_properties!(@check $rule)),*],
                 contract_kind: define_properties!(@role $role),
             }),*
         ];
 
         safety_tags_macros::define_check_requests! {
             $($kind [$(($($params)*) $([$lowering])?
-                => check $(($evidence))?;)*];)*
+                => $rule $arg;)*];)*
         }
     };
+    (@link check ($evidence:ty)) => { concat!("`", stringify!($evidence), "`") };
+    (@link $rule:ident ($view:ident :: check)) => {
+        concat!(stringify!($rule), " [`", stringify!($view), "::check`]")
+    };
+    (@check predicate) => { CheckKind::Predicate };
+    (@check intrinsic) => { CheckKind::Intrinsic };
+    (@check check) => { CheckKind::Evidence };
     (@role Option) => { ContractKind::Option_ };
     (@role $role:ident) => { ContractKind::$role };
     (@lowering index_access) => { Some(signature::FormLowering::IndexAccess) };

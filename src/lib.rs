@@ -11,6 +11,7 @@
 //!     .unwrap().unwrap();
 //! let spec = spec::find_spec(&attr.tag).unwrap();
 //! assert_eq!(spec.kind, PropertyKind::Align);
+//! assert_eq!(spec.checks, &[spec::CheckKind::Predicate]);
 //! assert_eq!(spec.forms[0].len(), attr.args.len());
 //! ```
 //!
@@ -18,14 +19,16 @@
 //!
 //! ```
 //! use safety_tags::{PropertyKind, ir::{ContractExpr, Property, PropertyArg},
-//!     spec::{CheckRequest, NonNull}};
+//!     spec::CheckRequest};
 //!
 //! let p = Property::<u8, u8, u8>::new_atom(PropertyKind::NonNull,
 //!     vec![PropertyArg::Expr(ContractExpr::Const(42))]);
 //! let verdict = p.check(|request| {
 //!     let CheckRequest::NonNull(args) = request else { return None };
-//!     let ContractExpr::Const(address) = args.p.expr()? else { return None };
-//!     Some(NonNull::check((*address).try_into().ok()?))
+//!     args.check(|p| match p.expr()? {
+//!         ContractExpr::Const(address) => (*address).try_into().ok(),
+//!         _ => None,
+//!     })
 //! });
 //! assert_eq!(verdict, Some(true));
 //! ```

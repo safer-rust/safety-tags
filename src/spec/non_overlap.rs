@@ -9,21 +9,6 @@ pub enum NonOverlapIndicesEvidence<I> {
     References(Vec<(I, I)>),
 }
 
-pub struct NonOverlapPointersEvidence<I> {
-    pub left: I,
-    pub right: I,
-    pub elem_size: I,
-}
-
-pub type NonOverlapTypedPointersEvidence<I> = NonOverlapPointersEvidence<I>;
-
-pub struct NonOverlapElementsEvidence<I> {
-    pub left: I,
-    pub right: I,
-    pub elem_size: I,
-    pub count: I,
-}
-
 pub struct PointerOperands<'a, T, D, R> {
     pub left: &'a PropertyArg<T, D, R>,
     pub right: &'a PropertyArg<T, D, R>,
@@ -148,7 +133,7 @@ impl NonOverlap {
 
 impl<T, D, R> super::NonOverlapIndicesArgs<'_, T, D, R> {
     /// Checked when the host resolves all members or both pointer extents.
-    pub(super) fn condition<L: Logic>(
+    pub fn check_symbolic<L: Logic>(
         &self,
         logic: &L,
         evidence: NonOverlapIndicesEvidence<L::Int>,
@@ -167,62 +152,64 @@ impl<T, D, R> super::NonOverlapIndicesArgs<'_, T, D, R> {
     }
 }
 
+impl<T, D, R> super::NonOverlapIndicesArgs<'_, T, D, R> {
+    /// Check every pair of normalized indices or reference byte ranges.
+    pub fn check(
+        &self,
+        resolve: impl FnOnce(&PropertyArg<T, D, R>) -> Option<NonOverlapIndicesEvidence<usize>>,
+    ) -> Option<bool> {
+        fn all<A>(v: &[A], ok: impl Fn(&A, &A) -> bool) -> bool {
+            v.iter()
+                .enumerate()
+                .all(|(i, a)| v[i + 1..].iter().all(|b| ok(a, b)))
+        }
+        Some(match resolve(self.indices)? {
+            NonOverlapIndicesEvidence::Indices(v) => all(&v, IndicesDisjoint::check),
+            NonOverlapIndicesEvidence::References(v) => all(&v, |a, b| {
+                NonOverlap::check_bytes(a.0 as u64, a.1 as u64, b.0 as u64, b.1 as u64)
+            }),
+        })
+    }
+}
 impl<T, D, R> super::NonOverlapPointersArgs<'_, T, D, R> {
-    /// Checked when the host resolves all members or both pointer extents.
-    pub(super) fn condition<L: Logic>(
+    /// Resolve each pointer to its address and inferred byte extent.
+    pub fn check(
         &self,
-        logic: &L,
-        evidence: NonOverlapPointersEvidence<L::Int>,
-    ) -> Option<L::Bool>
-    where
-        L::Bool: std::ops::Not<Output = L::Bool>,
-    {
-        Some(NonOverlap::check_regions(
-            logic,
-            &evidence.left,
-            &evidence.elem_size,
-            &evidence.right,
-            &evidence.elem_size,
-        ))
+        mut region: impl FnMut(&PropertyArg<T, D, R>) -> Option<(u64, u64)>,
+    ) -> Option<bool> {
+        let (a, n) = region(self.left)?;
+        let (b, m) = region(self.right)?;
+        Some(NonOverlap::check_bytes(a, n, b, m))
     }
 }
-
 impl<T, D, R> super::NonOverlapTypedPointersArgs<'_, T, D, R> {
-    /// Checked when the host resolves all members or both pointer extents.
-    pub(super) fn condition<L: Logic>(
+    pub fn check(
         &self,
-        logic: &L,
-        evidence: NonOverlapTypedPointersEvidence<L::Int>,
-    ) -> Option<L::Bool>
-    where
-        L::Bool: std::ops::Not<Output = L::Bool>,
-    {
-        Some(NonOverlap::check_regions(
-            logic,
-            &evidence.left,
-            &evidence.elem_size,
-            &evidence.right,
-            &evidence.elem_size,
+        mut address: impl FnMut(&PropertyArg<T, D, R>) -> Option<u64>,
+        size: impl FnOnce(&T) -> Option<u64>,
+    ) -> Option<bool> {
+        let n = size(&self.t)?;
+        Some(NonOverlap::check_bytes(
+            address(self.left)?,
+            n,
+            address(self.right)?,
+            n,
         ))
     }
 }
-
 impl<T, D, R> super::NonOverlapElementsArgs<'_, T, D, R> {
-    /// Checked when the host resolves all members or both pointer extents.
-    pub(super) fn condition<L: Logic>(
+    pub fn check(
         &self,
-        logic: &L,
-        evidence: NonOverlapElementsEvidence<L::Int>,
-    ) -> Option<L::Bool>
-    where
-        L::Bool: std::ops::Not<Output = L::Bool>,
-    {
-        Some(NonOverlap::check_elements(
-            logic,
-            &evidence.left,
-            &evidence.right,
-            &evidence.elem_size,
-            &evidence.count,
+        mut address: impl FnMut(&PropertyArg<T, D, R>) -> Option<u64>,
+        size: impl FnOnce(&T) -> Option<u64>,
+        count: impl FnOnce(&ContractExpr<T, D>) -> Option<u64>,
+    ) -> Option<bool> {
+        let n = size(&self.t)?.checked_mul(count(self.n)?)?;
+        Some(NonOverlap::check_bytes(
+            address(self.left)?,
+            n,
+            address(self.right)?,
+            n,
         ))
     }
 }

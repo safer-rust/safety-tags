@@ -1,10 +1,9 @@
-//! Incomplete safety property checks.
+//! TODO: Complete these checks. RAPx still assumes nonvolatile memory and does not track
+//! open descriptors, pinning or synchronization order.
 
 use super::{AtomicUpdate, Contains, NoInternalMut, NonVolatile, Opened, Pinned, RefSend};
 
 impl NoInternalMut {
-    // TODO: Account for all forms of interior mutation, not only plain raw
-    // pointer writes and atomic updates.
     /// Checked when neither plain writes nor atomic updates are allowed.
     pub fn check(plain_write: bool, atomic_update: impl FnOnce() -> bool) -> bool {
         !plain_write && !atomic_update()
@@ -12,8 +11,6 @@ impl NoInternalMut {
 }
 
 impl AtomicUpdate {
-    // TODO: Model synchronization and ordering; this only distinguishes atomic
-    // updates from plain writes.
     /// An unrelated atomic operation cannot protect a plain write.
     pub fn check(
         unsynchronized: Contains,
@@ -36,7 +33,6 @@ impl NonVolatile {
 }
 
 impl Opened {
-    // TODO: Track open descriptors in RAPx and supply the open-file evidence.
     /// A negative Unix file descriptor cannot refer to an open file.
     pub fn check(negative: bool, open: Option<bool>) -> Option<bool> {
         if negative { Some(false) } else { open }
@@ -44,7 +40,6 @@ impl Opened {
 }
 
 impl Pinned {
-    // TODO: Track whether a pointee stays at its address for the required lifetime.
     /// A null pointer has no pointee. A non-null address alone gives no
     /// evidence that the pointee stays in place for the required lifetime.
     pub fn check(null: bool, stable_for_lifetime: Option<bool>) -> Option<bool> {
@@ -56,63 +51,42 @@ impl Pinned {
     }
 }
 
-pub struct AtomicUpdateEvidence {
-    pub unsynchronized: Contains,
-    pub atomic_update: bool,
-    pub plain_write: bool,
-}
-
-impl<T: Copy + Eq, D, R> super::AtomicUpdateArgs<'_, T, D, R> {
-    pub(super) fn check_evidence(&self, evidence: AtomicUpdateEvidence) -> Option<bool> {
-        AtomicUpdate::check(
-            evidence.unsynchronized,
-            || evidence.atomic_update,
-            || evidence.plain_write,
-        )
+impl<T, D, R> super::AtomicUpdateArgs<'_, T, D, R> {
+    pub fn check(
+        &self,
+        unsynchronized: Contains,
+        atomic_update: bool,
+        plain_write: bool,
+    ) -> Option<bool> {
+        AtomicUpdate::check(unsynchronized, || atomic_update, || plain_write)
     }
 }
 
-pub struct NoInternalMutEvidence {
-    pub plain_write: bool,
-    pub atomic_update: bool,
-}
-
-impl<T: Copy + Eq, D, R> super::NoInternalMutArgs<'_, T, D, R> {
-    pub(super) fn check_evidence(&self, evidence: NoInternalMutEvidence) -> Option<bool> {
-        Some(NoInternalMut::check(evidence.plain_write, || {
-            evidence.atomic_update
-        }))
+impl<T, D, R> super::NoInternalMutArgs<'_, T, D, R> {
+    pub fn check(&self, plain_write: bool, atomic_update: bool) -> bool {
+        NoInternalMut::check(plain_write, || atomic_update)
     }
 }
 
-pub struct NonVolatileEvidence {
-    pub volatile: bool,
-}
-
-impl<T: Copy + Eq, D, R> super::NonVolatileArgs<'_, T, D, R> {
-    pub(super) fn check_evidence(&self, evidence: NonVolatileEvidence) -> Option<bool> {
-        Some(!evidence.volatile)
+impl<T, D, R> super::NonVolatileArgs<'_, T, D, R> {
+    /// An unresolved volatility query leaves the check unknown.
+    pub fn check(&self, volatile: impl FnOnce(&Self) -> Option<bool>) -> Option<bool> {
+        volatile(self).map(|v| !v)
     }
 }
 
-pub struct OpenedEvidence {
-    pub negative: bool,
-    pub open: Option<bool>,
-}
-
-impl<T: Copy + Eq, D, R> super::OpenedArgs<'_, T, D, R> {
-    pub(super) fn check_evidence(&self, evidence: OpenedEvidence) -> Option<bool> {
-        Opened::check(evidence.negative, evidence.open)
+impl<T, D, R> super::OpenedArgs<'_, T, D, R> {
+    /// Query whether the descriptor is negative and whether it is open.
+    pub fn check(&self, query: impl FnOnce(&Self) -> (bool, Option<bool>)) -> Option<bool> {
+        let (negative, open) = query(self);
+        Opened::check(negative, open)
     }
 }
 
-pub struct PinnedEvidence {
-    pub null: bool,
-    pub stable_for_lifetime: Option<bool>,
-}
-
-impl<T: Copy + Eq, D, R> super::PinnedArgs<'_, T, D, R> {
-    pub(super) fn check_evidence(&self, evidence: PinnedEvidence) -> Option<bool> {
-        Pinned::check(evidence.null, evidence.stable_for_lifetime)
+impl<T, D, R> super::PinnedArgs<'_, T, D, R> {
+    /// Query nullness and stability for the declared lifetime.
+    pub fn check(&self, query: impl FnOnce(&Self) -> (bool, Option<bool>)) -> Option<bool> {
+        let (null, stable) = query(self);
+        Pinned::check(null, stable)
     }
 }

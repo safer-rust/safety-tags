@@ -1,11 +1,6 @@
 use super::{InBound, IndicesInBound, SliceSelection};
 use crate::formula::Logic;
-
-/// All selections in the declared array and the length of the indexed slice.
-pub struct IndicesInBoundEvidence<I> {
-    pub selections: Vec<SliceSelection<I>>,
-    pub len: I,
-}
+use crate::ir::{ContractExpr, PropertyArg};
 
 impl IndicesInBound {
     /// The caller must supply the complete set of normalized selections.
@@ -27,22 +22,15 @@ impl IndicesInBound {
 }
 
 impl<T, D, R> super::IndicesInBoundArgs<'_, T, D, R> {
-    /// Checked when every selection can be enumerated. A partial list is insufficient.
-    pub(super) fn condition<L: Logic>(
+    /// Resolve all selections. An incomplete list must return None.
+    pub fn check(
         &self,
-        logic: &L,
-        evidence: IndicesInBoundEvidence<L::Int>,
-    ) -> Option<L::Bool>
-    where
-        L::Bool: std::ops::Not<Output = L::Bool>,
-    {
-        Some(
-            evidence
-                .selections
-                .iter()
-                .fold(logic.truth(), |all, selection| {
-                    all & InBound::check_slice(logic, selection, &evidence.len)
-                }),
-        )
+        indices: impl FnOnce(&PropertyArg<T, D, R>) -> Option<Vec<SliceSelection<usize>>>,
+        len: impl FnOnce(&ContractExpr<T, D>) -> Option<usize>,
+    ) -> Option<bool> {
+        Some(IndicesInBound::check(
+            &indices(self.indices)?,
+            len(self.len)?,
+        ))
     }
 }

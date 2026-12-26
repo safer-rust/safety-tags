@@ -1,20 +1,7 @@
 use super::helpers::order_predicates;
 use super::{InBound, IndexInBound};
 use crate::formula::Logic;
-
-/// Slice selection facts resolved by a host from `IndexInBound` operands.
-pub enum IndexInBoundEvidence<I> {
-    Element {
-        index: I,
-        len: I,
-    },
-    Range {
-        start: I,
-        end: I,
-        len: I,
-        allow_empty: bool,
-    },
-}
+use crate::ir::{ContractExpr, PropertyArg};
 
 order_predicates! {
     impl IndexInBound {
@@ -57,25 +44,15 @@ impl IndexInBound {
 }
 
 impl<T, D, R> super::IndexInBoundArgs<'_, T, D, R> {
-    /// Checked when a host resolves a declared index and length to a selection.
-    pub(super) fn condition<L: Logic>(
+    /// Resolve the index to a normalized element or half-open range.
+    pub fn check(
         &self,
-        logic: &L,
-        evidence: IndexInBoundEvidence<L::Int>,
-    ) -> Option<L::Bool>
-    where
-        L::Bool: std::ops::Not<Output = L::Bool>,
-    {
-        Some(match evidence {
-            IndexInBoundEvidence::Element { index, len } => {
-                InBound::check_index(logic, &index, &len)
-            }
-            IndexInBoundEvidence::Range {
-                start,
-                end,
-                len,
-                allow_empty,
-            } => IndexInBound::check_range(logic, &start, &end, &len, allow_empty),
-        })
+        index: impl FnOnce(&PropertyArg<T, D, R>) -> Option<super::SliceSelection<usize>>,
+        len: impl FnOnce(&ContractExpr<T, D>) -> Option<usize>,
+    ) -> Option<bool> {
+        Some(InBound::check_selection(
+            &index(self.index)?,
+            len(self.len)?,
+        ))
     }
 }

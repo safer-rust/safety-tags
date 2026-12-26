@@ -57,6 +57,17 @@ impl PropertyKind {
     }
 }
 
+/// How a verifier supplies inputs to one declared signature.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CheckKind {
+    /// Resolve operands and evaluate a Rust predicate.
+    Predicate,
+    /// Query the verifier's memory, lifetime, type or resource model.
+    Intrinsic,
+    /// Construct the evidence required by a semantic check.
+    Evidence,
+}
+
 pub struct PropertySpec {
     /// Tag name as written in contracts (e.g. `"Allocated"`).
     pub tag: &'static str,
@@ -68,6 +79,8 @@ pub struct PropertySpec {
     pub parameter_names: &'static [&'static [&'static str]],
     /// IR encoding used by a form that combines source operands.
     pub lowerings: &'static [Option<FormLowering>],
+    /// Check protocol for each signature, in the same order as `forms`.
+    pub checks: &'static [CheckKind],
     /// Default contract kind for all overloads.
     pub contract_kind: ContractKind,
 }
@@ -264,6 +277,10 @@ pub struct NamedPropertyArgs<'a, T, D, R> {
 }
 
 impl<'a, T, D, R> NamedPropertyArgs<'a, T, D, R> {
+    pub fn check_kind(&self) -> CheckKind {
+        self.spec.checks[self.form_index]
+    }
+
     pub fn form_index(&self) -> usize {
         self.form_index
     }
@@ -371,6 +388,7 @@ static UNRESOLVED: PropertySpec = PropertySpec {
     forms: &[],
     parameter_names: &[],
     lowerings: &[],
+    checks: &[],
     contract_kind: ContractKind::Precond,
 };
 

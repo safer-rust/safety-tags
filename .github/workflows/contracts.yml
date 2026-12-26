@@ -11,6 +11,10 @@ jobs:
     - uses: actions/checkout@v4
     - name: Test contract syntax on stable Rust
       run: cargo +stable test --locked --workspace
+    - name: Check catalog links to typed verification methods
+      env:
+        RUSTDOCFLAGS: "-D rustdoc::broken_intra_doc_links"
+      run: cargo +stable doc --locked --no-deps -p safety-tags
 
   kani:
     runs-on: ubuntu-26.04

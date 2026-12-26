@@ -38,33 +38,17 @@ mod valid_transmute;
 mod write_access;
 
 pub use crate::logic::Contains;
-pub use crate::logic::Contains as ContainNoTypeEvidence;
-pub use crate::logic::Contains as NoRawPtrEvidence;
-pub use crate::logic::Contains as RefSendEvidence;
-pub use address::{AlignEvidence, NonNullEvidence, NullEvidence};
 pub use alias::AliasEvidence;
 pub use alias::{Access, AliasResult, BorrowFacts, ReadEffect, ReferenceView, TransferEffect};
 pub use alive::{AliveLifetimeEvidence, AliveStorageEvidence, StorageEvidence};
-pub use allocated::AllocatedEvidence as AllocatedAllocatorEvidence;
-pub use allocated::AllocatedEvidence as AllocatedElementsEvidence;
-pub use allocated::AllocatedEvidence as AllocatedPointerEvidence;
 pub use allocated::AllocatedEvidence;
 use declare::define_properties;
 pub use helpers::EvidenceBool;
-pub use in_bound::{
-    InBoundPointerEvidence, InBoundSliceEvidence, InBoundTypedPointerEvidence, SliceSelection,
-};
-pub use index_in_bound::IndexInBoundEvidence;
-pub use indices_disjoint::{IndexRange, IndicesDisjointEvidence};
-pub use indices_in_bound::IndicesInBoundEvidence;
-pub use init::InitEvidence as InitElementsEvidence;
-pub use init::InitEvidence as InitPointerEvidence;
+pub use in_bound::SliceSelection;
+pub use indices_disjoint::IndexRange;
 pub use init::InitEvidence;
 pub use no_padding::NoPaddingEvidence;
-pub use non_overlap::{
-    NonOverlapElementsEvidence, NonOverlapIndicesEvidence, NonOverlapPointersEvidence,
-    NonOverlapTypedPointersEvidence, PointerOperands,
-};
+pub use non_overlap::{NonOverlapIndicesEvidence, PointerOperands};
 pub use owning::OwningEvidence as OwningElementsEvidence;
 pub use owning::OwningEvidence as OwningPointerEvidence;
 pub use owning::OwningEvidence as OwningTypedPointerEvidence;
@@ -72,16 +56,11 @@ pub use owning::OwningEvidence;
 pub use ptr_from::PtrFromEvidence;
 pub(crate) use signature::DefaultArg;
 pub use signature::{
-    ArgKind, ContractKind, FormError, FormLowering, LifetimeArg, NamedPropertyArgs, PropertySpec,
-    bool_arg, find_spec, tag_name_for_kind,
+    ArgKind, CheckKind, ContractKind, FormError, FormLowering, LifetimeArg, NamedPropertyArgs,
+    PropertySpec, bool_arg, find_spec, tag_name_for_kind,
 };
-pub use size::{SizeBytesEvidence, SizeSizednessEvidence};
 pub use slice_offset::{SliceOffsetEvidence, SliceResult, SliceShape};
 pub use subslice_transmute::SubsliceTransmuteEvidence;
-pub use todo::{
-    AtomicUpdateEvidence, NoInternalMutEvidence, NonVolatileEvidence, OpenedEvidence,
-    PinnedEvidence,
-};
 pub use r#trait::TraitEvidence;
 pub use typed::TypedEvidence as TypedElementsEvidence;
 pub use typed::TypedEvidence as TypedPointerEvidence;
@@ -89,14 +68,7 @@ pub use typed::{
     ElementCount, FieldWrapper, PayloadAccess, StoredType, StructField, StructFields, TypedEvidence,
 };
 pub use uni_internal_mut::UniInternalMutEvidence;
-pub use unwrap::UnwrapEvidence;
-pub use valid_c_string::ValidCStringEvidence as ValidCStringBytesEvidence;
-pub use valid_c_string::ValidCStringEvidence as ValidCStringScanEvidence;
-pub use valid_c_string::ValidCStringEvidence;
-pub use valid_num::{ComparisonOperands, ValidNumEvidence};
-pub use valid_string::ValidStringEvidence as ValidStringBytesEvidence;
-pub use valid_string::ValidStringEvidence as ValidStringIteratorEvidence;
-pub use valid_string::ValidStringEvidence;
+pub use valid_num::ComparisonOperands;
 pub use valid_transmute::ValidTransmuteEvidence;
 pub use write_access::WriteAccess;
 
@@ -106,74 +78,74 @@ define_properties! {
     Alias(p: Target): Hazard => check(AliasEvidence<'_>);
 
     /// The address of `p` is a multiple of the alignment of `T`.
-    Align(p: Target, T: Ty): Precond => check(AlignEvidence<I>);
+    Align(p: Target, T: Ty): Precond => predicate(AlignArgs::check);
 
     /// The pointee's storage [is live](Alive::check) at the point of use.
     /// With a lifetime argument, the source must also [outlive it](Alive::check_lifetime).
-    Alive(p: Target): Precond => check(AliveStorageEvidence<I>);
-    Alive(p: Target, lifetime: Lifetime): Precond => check(AliveLifetimeEvidence<I>);
+    Alive(p: Target): Precond => intrinsic(AliveStorageArgs::check);
+    Alive(p: Target, lifetime: Lifetime): Precond => intrinsic(AliveLifetimeArgs::check);
 
     /// A [live allocation](Allocated::check_subrange) covers the requested elements at `p`. A named allocator can be specified with `allocator = name`.
     /// See [byte](Allocated::check_bytes) and [element](Allocated::check_elements) checks for Rust hosts.
-    Allocated(p: Target): Precond => check(AllocatedPointerEvidence<I, B>);
-    Allocated(p: Target, T: Ty, n: Expr = 1): Precond => check(AllocatedElementsEvidence<I, B>);
-    Allocated(p: Target, T: Ty, n: Expr = 1, allocator: Ident): Precond => check(AllocatedAllocatorEvidence<I, B>);
+    Allocated(p: Target): Precond => intrinsic(AllocatedPointerArgs::check);
+    Allocated(p: Target, T: Ty, n: Expr = 1): Precond => intrinsic(AllocatedElementsArgs::check);
+    Allocated(p: Target, T: Ty, n: Expr = 1, allocator: Ident): Precond => intrinsic(AllocatedAllocatorArgs::check);
 
     /// Raw pointer updates are synchronized or atomic.
-    AtomicUpdate(T: Ty): Precond => check(AtomicUpdateEvidence);
+    AtomicUpdate(T: Ty): Precond => predicate(AtomicUpdateArgs::check);
 
     /// The type structurally excludes the named types. More than one exclusion is allowed.
-    ContainNoType(T: Ty, excluded: Ident, ...): Precond => check(ContainNoTypeEvidence);
+    ContainNoType(T: Ty, excluded: Ident, ...): Precond => intrinsic(ContainNoTypeArgs::check);
 
     /// A [pointer movement](InBound::check_within) stays within its allocation,
     /// or a slice [index](InBound::check_index) or [range](InBound::check_range) fits.
-    InBound(p: Target): Precond => check(InBoundPointerEvidence<I>);
-    InBound(slice: Target, index: Expr): Precond [index_access] => check(InBoundSliceEvidence<I>);
-    InBound(p: Target, T: Ty, count: Expr = 1): Precond => check(InBoundTypedPointerEvidence<I>);
+    InBound(p: Target): Precond => intrinsic(InBoundPointerArgs::check);
+    InBound(slice: Target, index: Expr): Precond [index_access] => predicate(InBoundSliceArgs::check);
+    InBound(p: Target, T: Ty, count: Expr = 1): Precond => intrinsic(InBoundTypedPointerArgs::check);
 
     /// The index selects a valid element or range for a slice of this length.
     /// Rust hosts can check an [index](IndexInBound::check_index) or [half-open range](IndexInBound::check_half_open) directly.
-    IndexInBound(index: Target, len: Expr): Postcond => check(IndexInBoundEvidence<I>);
+    IndexInBound(index: Target, len: Expr): Postcond => predicate(IndexInBoundArgs::check);
 
     /// The two indices select disjoint elements.
-    IndicesDisjoint(left: Target, right: Target): Postcond => check(IndicesDisjointEvidence<I>);
+    IndicesDisjoint(left: Target, right: Target): Postcond => predicate(IndicesDisjointArgs::check);
 
     /// Every index selects a valid element or range for this length.
-    IndicesInBound(indices: Target, len: Expr): Precond => check(IndicesInBoundEvidence<I>);
+    IndicesInBound(indices: Target, len: Expr): Precond => predicate(IndicesInBoundArgs::check);
 
     /// The selected elements are initialized and satisfy the type invariant of `T`. See [prefix coverage](Init::check_prefix) and [concrete accesses](Init::check_elements).
-    Init(p: Target): Precond | Hazard | Option => check(InitPointerEvidence<I, B>);
-    Init(p: Target, T: Ty, n: Expr = 1): Precond | Hazard | Option => check(InitElementsEvidence<I, B>);
+    Init(p: Target): Precond | Hazard | Option => intrinsic(InitPointerArgs::check);
+    Init(p: Target, T: Ty, n: Expr = 1): Precond | Hazard | Option => intrinsic(InitElementsArgs::check);
 
     /// The type contains no interior mutability.
-    NoInternalMut(T: Ty): Precond => check(NoInternalMutEvidence);
+    NoInternalMut(T: Ty): Precond => predicate(NoInternalMutArgs::check);
 
     /// The type has [no internal or trailing padding](NoPadding::check_fields).
     NoPadding(T: Ty): Precond => check(NoPaddingEvidence);
 
     /// The type contains no raw pointers.
-    NoRawPtr(T: Ty): Precond => check(NoRawPtrEvidence);
+    NoRawPtr(T: Ty): Precond => intrinsic(NoRawPtrArgs::check);
 
     /// The address of `p` is nonzero.
-    NonNull(p: Target): Precond => check(NonNullEvidence<I>);
+    NonNull(p: Target): Precond => predicate(NonNullArgs::check);
 
     /// The selected [memory ranges](NonOverlap::check_bytes) or
     /// [index ranges](NonOverlap::check_index_overlap) are pairwise disjoint.
-    NonOverlap(indices: Target): Precond => check(NonOverlapIndicesEvidence<I>);
-    NonOverlap(left: Target, right: Target): Precond => check(NonOverlapPointersEvidence<I>);
-    NonOverlap(left: Target, right: Target, T: Ty): Precond => check(NonOverlapTypedPointersEvidence<I>);
-    NonOverlap(left: Target, right: Target, T: Ty, n: Expr): Precond => check(NonOverlapElementsEvidence<I>);
+    NonOverlap(indices: Target): Precond => predicate(NonOverlapIndicesArgs::check);
+    NonOverlap(left: Target, right: Target): Precond => predicate(NonOverlapPointersArgs::check);
+    NonOverlap(left: Target, right: Target, T: Ty): Precond => predicate(NonOverlapTypedPointersArgs::check);
+    NonOverlap(left: Target, right: Target, T: Ty, n: Expr): Precond => predicate(NonOverlapElementsArgs::check);
 
     /// The memory is nonvolatile. [The placeholder](NonVolatile::check_nothing) assumes this.
-    NonVolatile(p: Target): Precond => check(NonVolatileEvidence);
-    NonVolatile(p: Target, T: Ty): Precond => check(NonVolatileEvidence);
-    NonVolatile(p: Target, T: Ty, n: Expr): Precond => check(NonVolatileEvidence);
+    NonVolatile(p: Target): Precond => intrinsic(NonVolatileArgs::check);
+    NonVolatile(p: Target, T: Ty): Precond => intrinsic(NonVolatileArgs::check);
+    NonVolatile(p: Target, T: Ty, n: Expr): Precond => intrinsic(NonVolatileArgs::check);
 
     /// The address of `p` is zero.
-    Null(p: Target): Precond => check(NullEvidence<I>);
+    Null(p: Target): Precond => predicate(NullArgs::check);
 
     /// The descriptor is open. Nonnegative numbers alone do not establish this.
-    Opened(fd: Target): Precond => check(OpenedEvidence);
+    Opened(fd: Target): Precond => intrinsic(OpenedArgs::check);
 
     /// The pointee has [no other live owner](Owning::check).
     Owning(p: Target): Precond => check(OwningPointerEvidence);
@@ -181,24 +153,24 @@ define_properties! {
     Owning(p: Target, T: Ty, n: Expr): Precond => check(OwningElementsEvidence);
 
     /// The pointee stays at its address for the required lifetime.
-    Pinned(p: Target, lifetime: Lifetime): Precond | Hazard => check(PinnedEvidence);
+    Pinned(p: Target, lifetime: Lifetime): Precond | Hazard => intrinsic(PinnedArgs::check);
 
     /// The pointer came from [a matching transfer](PtrFrom::check) via `T::into_raw` on this path.
     PtrFrom(p: Target, T: Ty): Precond => check(PtrFromEvidence);
 
     /// Shared mutations through `&T` are synchronized.
-    RefSend(T: Ty): Precond => check(RefSendEvidence);
+    RefSend(T: Ty): Precond => intrinsic(RefSendArgs::check);
 
     /// The type has the specified [size in bytes](Size::bytes) or the indicated sizedness.
-    Size(T: Ty, sizedness: Ident): Precond | Option => check(SizeSizednessEvidence);
-    Size(T: Ty, bytes: Expr): Precond | Option => check(SizeBytesEvidence<I>);
+    Size(T: Ty, sizedness: Ident): Precond | Option => predicate(SizeSizednessArgs::check);
+    Size(T: Ty, bytes: Expr): Precond | Option => predicate(SizeBytesArgs::check);
 
     /// The result retains the slice's allocation and starts at its address plus
     /// the selected element offset times the element size (zero for ZSTs).
     /// A single index selects one element. A slice selected by a normalized
     /// range retains its length in elements, including for empty ranges.
     /// [InBound] separately specifies whether the selection is valid.
-    SliceOffset(result: Target, slice: Target, index: Target): Postcond => check(SliceOffsetEvidence<I>);
+    SliceOffset(result: Target, slice: Target, index: Target): Postcond => intrinsic(SliceOffsetArgs::check);
 
     /// Each destination-sized chunk of the source is a valid destination value.
     SubsliceTransmute(From: Ty, To: Ty): Precond => check(SubsliceTransmuteEvidence<T>);
@@ -214,22 +186,22 @@ define_properties! {
     UniInternalMut(T: Ty): Precond => check(UniInternalMutEvidence);
 
     /// Execution cannot reach this point.
-    Unreachable(): Precond => check;
+    Unreachable(): Precond => predicate(UnreachableArgs::check);
 
     /// The discriminant equals that of the requested variant.
-    Unwrap(value: Target, variant: Ident): Precond => check(UnwrapEvidence<I>);
+    Unwrap(value: Target, variant: Ident): Precond => predicate(UnwrapArgs::check);
 
     /// Scan to the first NUL, or check a [bounded string](crate::strings::CStrMode).
     /// With a length, `with_nul` defaults to true.
-    ValidCString(p: Target): Precond => check(ValidCStringScanEvidence<I>);
-    ValidCString(p: Target, n: Expr, with_nul: Bool = true): Precond => check(ValidCStringBytesEvidence<I>);
+    ValidCString(p: Target): Precond => intrinsic(ValidCStringScanArgs::check);
+    ValidCString(p: Target, n: Expr, with_nul: Bool = true): Precond => intrinsic(ValidCStringBytesArgs::check);
 
     /// All supplied [numeric comparisons](crate::numeric::RelOp) hold, for example `ValidNum(i <= n)`.
-    ValidNum(condition: Expr, ...): Precond => check(ValidNumEvidence<I>);
+    ValidNum(condition: Expr, ...): Precond => predicate(ValidNumArgs::check);
 
     /// The selected bytes form [valid UTF-8](crate::strings::valid_utf8).
-    ValidString(p: Target, T: Ty, n: Expr): Precond | Hazard => check(ValidStringBytesEvidence<I>);
-    ValidString(p: Target): Precond | Hazard => check(ValidStringIteratorEvidence<I>);
+    ValidString(p: Target, T: Ty, n: Expr): Precond | Hazard => intrinsic(ValidStringBytesArgs::check);
+    ValidString(p: Target): Precond | Hazard => intrinsic(ValidStringIteratorArgs::check);
 
     /// Every valid source representation is [valid for the destination](ValidTransmute::check).
     ValidTransmute(From: Ty, To: Ty): Precond => check(ValidTransmuteEvidence);

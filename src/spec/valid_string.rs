@@ -1,5 +1,6 @@
 use super::ValidString;
 use crate::formula::Logic;
+use crate::ir::{ContractExpr, PropertyArg};
 use crate::strings::Utf8Input;
 
 impl ValidString {
@@ -43,17 +44,15 @@ impl<'a, T, D, R> super::ValidStringArgs<'a, T, D, R> {
     pub fn check_bytes(
         &self,
         bytes: &[u8],
-        length: impl FnOnce(&crate::ir::ContractExpr<T, D>) -> Option<usize>,
+        length: impl FnOnce(&ContractExpr<T, D>) -> Option<usize>,
     ) -> Option<bool> {
-        if let Utf8Input::Bytes(n) = self.input(length)?
-            && n != bytes.len()
-        {
-            return None;
+        match self {
+            Self::Iterator(args) => args.check(bytes),
+            Self::Bytes(args) => args.check(bytes, length),
         }
-        Some(ValidString::check_bytes(bytes))
     }
 
-    pub fn target(&self) -> &'a crate::ir::PropertyArg<T, D, R> {
+    pub fn target(&self) -> &'a PropertyArg<T, D, R> {
         match self {
             Self::Iterator(args) => args.p,
             Self::Bytes(args) => args.p,
@@ -63,7 +62,7 @@ impl<'a, T, D, R> super::ValidStringArgs<'a, T, D, R> {
     /// A missing byte count selects iterator order only for the iterator form.
     pub fn input<N>(
         &self,
-        length: impl FnOnce(&crate::ir::ContractExpr<T, D>) -> Option<N>,
+        length: impl FnOnce(&ContractExpr<T, D>) -> Option<N>,
     ) -> Option<Utf8Input<N>> {
         match self {
             Self::Iterator(_) => Some(Utf8Input::Iterator),
@@ -72,35 +71,43 @@ impl<'a, T, D, R> super::ValidStringArgs<'a, T, D, R> {
     }
 }
 
-/// Complete byte sequence in iteration or address order.
-pub struct ValidStringEvidence<I> {
-    pub bytes: Vec<I>,
-}
-
 impl<T, D, R> super::ValidStringIteratorArgs<'_, T, D, R> {
-    /// Checked when the host supplies the complete byte sequence in read order.
-    pub(super) fn condition<L: Logic>(
-        &self,
-        logic: &L,
-        evidence: ValidStringEvidence<L::Int>,
-    ) -> Option<L::Bool>
+    /// Supply the complete sequence in read order. An incomplete read stays unresolved.
+    pub fn check(&self, bytes: &[u8]) -> Option<bool> {
+        Some(ValidString::check_bytes(bytes))
+    }
+    pub fn check_symbolic<L: Logic>(&self, logic: &L, bytes: &[L::Int]) -> Option<L::Bool>
     where
         L::Bool: std::ops::Not<Output = L::Bool>,
     {
-        logic.utf8_valid(&evidence.bytes)
+        logic.utf8_valid(bytes)
     }
 }
 
 impl<T, D, R> super::ValidStringBytesArgs<'_, T, D, R> {
-    /// Checked when the host supplies the complete byte sequence in read order.
-    pub(super) fn condition<L: Logic>(
+    /// Supply the complete sequence in read order. An incomplete read stays unresolved.
+    pub fn check(
+        &self,
+        bytes: &[u8],
+        length: impl FnOnce(&ContractExpr<T, D>) -> Option<usize>,
+    ) -> Option<bool> {
+        if length(self.n)? != bytes.len() {
+            return None;
+        }
+        Some(ValidString::check_bytes(bytes))
+    }
+    pub fn check_symbolic<L: Logic>(
         &self,
         logic: &L,
-        evidence: ValidStringEvidence<L::Int>,
+        bytes: &[L::Int],
+        length: impl FnOnce(&ContractExpr<T, D>) -> Option<usize>,
     ) -> Option<L::Bool>
     where
         L::Bool: std::ops::Not<Output = L::Bool>,
     {
-        logic.utf8_valid(&evidence.bytes)
+        if length(self.n)? != bytes.len() {
+            return None;
+        }
+        logic.utf8_valid(bytes)
     }
 }

@@ -1,18 +1,6 @@
 use super::Size;
 use super::helpers::order_predicates;
-use crate::formula::Logic;
-
-pub struct SizeBytesEvidence<I> {
-    pub actual: I,
-    pub expected: I,
-}
-
-/// Layout facts for the declared `sized` or `unsized` keyword.
-pub struct SizeSizednessEvidence {
-    pub bytes: Option<u64>,
-    pub dynamically_sized: bool,
-}
-
+use crate::ir::ContractExpr;
 order_predicates! {
     impl Size {
         /// Compare a resolved type size with the requested byte count.
@@ -41,22 +29,18 @@ impl Size {
 }
 
 impl<T, D, R> super::SizeBytesArgs<'_, T, D, R> {
-    /// Checked when a host resolves a declared size or sizedness requirement.
-    pub(super) fn condition<L: Logic>(
+    pub fn check(
         &self,
-        logic: &L,
-        evidence: SizeBytesEvidence<L::Int>,
-    ) -> Option<L::Bool>
-    where
-        L::Bool: std::ops::Not<Output = L::Bool>,
-    {
-        Some(Size::bytes(logic, &evidence.actual, &evidence.expected))
+        size: impl FnOnce(&T) -> Option<u64>,
+        bytes: impl FnOnce(&ContractExpr<T, D>) -> Option<u64>,
+    ) -> Option<bool> {
+        Some(Size::check_bytes(size(&self.t)?, bytes(self.bytes)?))
     }
 }
 
 impl<T, D, R> super::SizeSizednessArgs<'_, T, D, R> {
-    /// Checked when a host resolves a declared size or sizedness requirement.
-    pub fn check_evidence(&self, evidence: SizeSizednessEvidence) -> Option<bool> {
-        Size::check_keyword(self.sizedness, evidence.bytes, evidence.dynamically_sized)
+    pub fn check(&self, layout: impl FnOnce(&T) -> Option<(Option<u64>, bool)>) -> Option<bool> {
+        let (bytes, dynamic) = layout(&self.t)?;
+        Size::check_keyword(self.sizedness, bytes, dynamic)
     }
 }

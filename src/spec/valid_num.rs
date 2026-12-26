@@ -1,9 +1,11 @@
 use super::ValidNum;
 use crate::formula::Logic;
+use crate::ir::NumericPredicate;
+use crate::numeric::RelOp;
 
 impl ValidNum {
     /// Compare values after the verifier evaluates operands in their Rust types.
-    pub fn check<T: Ord>(op: crate::numeric::RelOp, left: T, right: T) -> bool {
+    pub fn check<T: Ord>(op: RelOp, left: T, right: T) -> bool {
         op.compare(&left, &right, T::eq, T::lt, T::le)
     }
 
@@ -20,10 +22,6 @@ impl ValidNum {
 }
 
 /// Resolved operands in declaration order. The comparison operators come from the IR.
-pub struct ValidNumEvidence<I> {
-    pub operands: Vec<ComparisonOperands<I>>,
-}
-
 pub struct ComparisonOperands<I> {
     pub lhs: I,
     pub rhs: I,
@@ -32,48 +30,46 @@ pub struct ComparisonOperands<I> {
 }
 
 impl<T, D, R> super::ValidNumArgs<'_, T, D, R> {
-    /// Resolve each pair in declaration order, preserving the declared comparison.
+    /// Resolve every comparison, even when a previous comparison failed.
+    fn compare_all<I, B: std::ops::BitAnd<Output = B>>(
+        &self,
+        mut resolve: impl FnMut(&NumericPredicate<T, D>) -> Option<ComparisonOperands<I>>,
+        compare: impl Fn(RelOp, I, I) -> B,
+    ) -> Option<B> {
+        let mut terms = self.condition.iter().map(|predicate| {
+            let pair = resolve(predicate)?;
+            let op = predicate.op.for_lhs(pair.exclusive_end);
+            Some(compare(op, pair.lhs, pair.rhs))
+        });
+        let first = terms.next()??;
+        terms.try_fold(first, |all, term| Some(all & term?))
+    }
+
     /// A missing operand makes the whole request unresolved.
     pub fn check<I: Ord>(
         &self,
-        mut resolve: impl FnMut(&crate::ir::NumericPredicate<T, D>) -> Option<ComparisonOperands<I>>,
+        resolve: impl FnMut(&NumericPredicate<T, D>) -> Option<ComparisonOperands<I>>,
     ) -> Option<bool> {
-        if self.condition.is_empty() {
-            return None;
-        }
-        self.condition.iter().try_fold(true, |all, predicate| {
-            let operands = resolve(predicate)?;
-            let op = predicate.op.for_lhs(operands.exclusive_end);
-            Some(all & ValidNum::check(op, operands.lhs, operands.rhs))
-        })
+        self.compare_all(resolve, ValidNum::check)
     }
-}
 
-impl<T, D, R> super::ValidNumArgs<'_, T, D, R> {
-    pub(super) fn condition<L: Logic>(
+    /// Use the declared operators with the verifier's integer terms.
+    pub fn check_symbolic<L: Logic>(
         &self,
         logic: &L,
-        evidence: ValidNumEvidence<L::Int>,
+        resolve: impl FnMut(&NumericPredicate<T, D>) -> Option<ComparisonOperands<L::Int>>,
     ) -> Option<L::Bool>
     where
         L::Bool: std::ops::Not<Output = L::Bool>,
     {
-        if evidence.operands.len() != self.condition.len() {
-            return None;
-        }
-        ValidNum::all(
-            self.condition
-                .iter()
-                .zip(evidence.operands)
-                .map(|(predicate, operands)| {
-                    predicate.op.for_lhs(operands.exclusive_end).compare(
-                        &operands.lhs,
-                        &operands.rhs,
-                        |a, b| logic.equal(a, b),
-                        |a, b| logic.less(a, b),
-                        |a, b| logic.at_most(a, b),
-                    )
-                }),
-        )
+        self.compare_all(resolve, |op, lhs, rhs| {
+            op.compare(
+                &lhs,
+                &rhs,
+                |a, b| logic.equal(a, b),
+                |a, b| logic.less(a, b),
+                |a, b| logic.at_most(a, b),
+            )
+        })
     }
 }

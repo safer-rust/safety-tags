@@ -1,18 +1,5 @@
 use super::{Align, NonNull, Null};
-use crate::formula::Logic;
-use crate::predicate::AddressPredicate;
-
-pub struct NonNullEvidence<I> {
-    pub address: I,
-}
-
-pub type NullEvidence<I> = NonNullEvidence<I>;
-
-pub struct AlignEvidence<I> {
-    pub address: I,
-    /// Positive alignment of the declared type, including zero-sized types.
-    pub alignment: I,
-}
+use crate::ir::PropertyArg;
 
 impl Null {
     /// Test the resolved data address, ignoring pointer metadata.
@@ -36,43 +23,32 @@ impl Align {
 }
 
 impl<T, D, R> super::NullArgs<'_, T, D, R> {
-    /// Checked when the host resolves the address of `p`.
-    pub(super) fn condition<L: Logic>(
+    /// Resolve the data address of the declared pointer.
+    pub fn check(
         &self,
-        logic: &L,
-        evidence: NullEvidence<L::Int>,
-    ) -> Option<L::Bool>
-    where
-        L::Bool: std::ops::Not<Output = L::Bool>,
-    {
-        Some(logic.equal(&evidence.address, &logic.zero()))
+        address: impl FnOnce(&PropertyArg<T, D, R>) -> Option<u64>,
+    ) -> Option<bool> {
+        Some(Null::check(address(self.p)?))
     }
 }
 
 impl<T, D, R> super::NonNullArgs<'_, T, D, R> {
-    /// Checked when the host resolves the address of `p`.
-    pub(super) fn condition<L: Logic>(
+    /// Resolve the data address of the declared pointer.
+    pub fn check(
         &self,
-        logic: &L,
-        evidence: NonNullEvidence<L::Int>,
-    ) -> Option<L::Bool>
-    where
-        L::Bool: std::ops::Not<Output = L::Bool>,
-    {
-        Some(!logic.equal(&evidence.address, &logic.zero()))
+        address: impl FnOnce(&PropertyArg<T, D, R>) -> Option<u64>,
+    ) -> Option<bool> {
+        Some(NonNull::check(address(self.p)?))
     }
 }
 
 impl<T, D, R> super::AlignArgs<'_, T, D, R> {
-    /// Checked when both the address of `p` and the alignment of `T` are known.
-    pub(super) fn condition<L: Logic>(
+    /// Resolve the data address of the declared pointer.
+    pub fn check(
         &self,
-        logic: &L,
-        evidence: AlignEvidence<L::Int>,
-    ) -> Option<L::Bool>
-    where
-        L::Bool: std::ops::Not<Output = L::Bool>,
-    {
-        AddressPredicate::ALIGNED.evaluate(logic, &evidence.address, Some(&evidence.alignment))
+        address: impl FnOnce(&PropertyArg<T, D, R>) -> Option<u64>,
+        alignment: impl FnOnce(&T) -> Option<u64>,
+    ) -> Option<bool> {
+        Align::check(address(self.p)?, alignment(&self.t)?)
     }
 }

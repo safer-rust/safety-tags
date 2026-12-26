@@ -1,6 +1,7 @@
 //! Bind the two safety tags used by the index example.
 use quote::ToTokens;
 pub use safety_tags::spec::{Allocated, IndexInBound, Init, NonOverlap};
+use safety_tags::spec::{CheckKind, PropertyKind, find_spec};
 use safety_tags::syntax::{self, AttrProperty, Condition};
 use syn::{BinOp, Expr, ItemFn, Lit, parse_quote};
 
@@ -14,6 +15,18 @@ fn take_clause(function: &mut ItemFn, name: &str) -> AttrProperty {
     assert!(clauses.next().is_none(), "expected one {name} clause");
     function.attrs.remove(i);
     clause
+}
+
+// This adapter handles only the two single-signature predicates below.
+// Memory queries require a verifier-specific implementation.
+fn predicate(clause: &AttrProperty) -> PropertyKind {
+    let spec = find_spec(&clause.tag).expect("unknown safety tag");
+    assert_eq!(
+        spec.checks,
+        &[CheckKind::Predicate],
+        "expected a single Rust predicate"
+    );
+    spec.kind
 }
 
 // Restrict ValidNum to a scalar comparison. Arbitrary Rust expressions
@@ -32,12 +45,12 @@ fn scalar_comparison(expr: &Expr) -> bool {
 pub fn bind(mut function: ItemFn, check_index: fn(&Expr, &Expr) -> Expr) -> (ItemFn, Expr, Expr) {
     let pre = take_clause(&mut function, "requires");
     let post = take_clause(&mut function, "ensures");
-    let requires = match (pre.tag.as_str(), pre.args.as_slice(), pre.condition) {
-        ("ValidNum", [test], None) if scalar_comparison(test) => test.clone(),
+    let requires = match (predicate(&pre), pre.args.as_slice(), pre.condition) {
+        (PropertyKind::ValidNum, [test], None) if scalar_comparison(test) => test.clone(),
         _ => panic!("expected ValidNum comparing len to an integer literal"),
     };
-    let check = match (post.tag.as_str(), post.args.as_slice()) {
-        ("IndexInBound", [Expr::Path(index), Expr::Path(len)])
+    let check = match (predicate(&post), post.args.as_slice()) {
+        (PropertyKind::IndexInBound, [Expr::Path(index), Expr::Path(len)])
             if index.path.is_ident("index") && len.path.is_ident("len") =>
         {
             check_index(&parse_quote!(*#index), &parse_quote!(#len))

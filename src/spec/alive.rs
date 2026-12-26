@@ -1,5 +1,6 @@
 use super::Alive;
 use crate::formula::Logic;
+use crate::ir::PropertyArg;
 
 pub enum StorageEvidence<I> {
     Known(bool),
@@ -20,6 +21,14 @@ pub struct AliveLifetimeEvidence<I> {
 }
 
 impl Alive {
+    fn combine(storage: Option<bool>, lifetime: Option<bool>) -> Option<bool> {
+        match (storage, lifetime) {
+            (Some(false), _) | (_, Some(false)) => Some(false),
+            (Some(true), Some(true)) => Some(true),
+            _ => None,
+        }
+    }
+
     fn storage_condition<L: Logic>(
         logic: &L,
         evidence: AliveStorageEvidence<L::Int>,
@@ -33,13 +42,12 @@ impl Alive {
             StorageEvidence::LiveIfNonNull(_) => Some(true),
             StorageEvidence::Unknown => None,
         };
-        match (Alive::check(evidence.dangling, live), lifetime) {
-            (Some(false), _) | (_, Some(false)) => Some(!logic.truth()),
-            (Some(true), Some(true)) => Some(match evidence.storage {
+        match Self::combine(Self::check(evidence.dangling, live), lifetime)? {
+            false => Some(!logic.truth()),
+            true => Some(match evidence.storage {
                 StorageEvidence::LiveIfNonNull(base) => !logic.equal(&base, &logic.zero()),
                 _ => logic.truth(),
             }),
-            _ => None,
         }
     }
 
@@ -99,7 +107,7 @@ impl Alive {
 
 impl<T, D, R> super::AliveStorageArgs<'_, T, D, R> {
     /// Checked at use. An explicit lifetime adds an independent obligation.
-    pub(super) fn condition<L: Logic>(
+    pub fn check_symbolic<L: Logic>(
         &self,
         logic: &L,
         evidence: AliveStorageEvidence<L::Int>,
@@ -113,7 +121,7 @@ impl<T, D, R> super::AliveStorageArgs<'_, T, D, R> {
 
 impl<T, D, R> super::AliveLifetimeArgs<'_, T, D, R> {
     /// Checked at use. An explicit lifetime adds an independent obligation.
-    pub(super) fn condition<L: Logic>(
+    pub fn check_symbolic<L: Logic>(
         &self,
         logic: &L,
         evidence: AliveLifetimeEvidence<L::Int>,
@@ -122,5 +130,30 @@ impl<T, D, R> super::AliveLifetimeArgs<'_, T, D, R> {
         L::Bool: std::ops::Not<Output = L::Bool>,
     {
         Alive::storage_condition(logic, evidence.storage, evidence.outlives)
+    }
+}
+
+impl<T, D, R> super::AliveStorageArgs<'_, T, D, R> {
+    /// Return the dangling flag and optional storage liveness for this pointer.
+    pub fn check(
+        &self,
+        storage: impl FnOnce(&PropertyArg<T, D, R>) -> (bool, Option<bool>),
+    ) -> Option<bool> {
+        let (dangling, live) = storage(self.p);
+        Alive::check(dangling, live)
+    }
+}
+
+impl<T, D, R> super::AliveLifetimeArgs<'_, T, D, R> {
+    pub fn check(
+        &self,
+        storage: impl FnOnce(&PropertyArg<T, D, R>) -> (bool, Option<bool>),
+        outlives: impl FnOnce(&PropertyArg<T, D, R>, &super::LifetimeArg<'_, R>) -> Option<bool>,
+    ) -> Option<bool> {
+        let (dangling, live) = storage(self.p);
+        Alive::combine(
+            Alive::check(dangling, live),
+            outlives(self.p, &self.lifetime),
+        )
     }
 }
