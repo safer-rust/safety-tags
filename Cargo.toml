@@ -1,6 +1,6 @@
 [workspace]
 members = ["crates/safety-tags", "crates/safety-tags/macros", "crates/safety-tags/syntax"]
-exclude = ["safety-tool", "demo", "target-projects"]
+exclude = ["safety-tool", "demo"]
 resolver = "3"
 
 [workspace.package]

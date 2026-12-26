@@ -15,12 +15,12 @@ jobs:
       - name: Checkout tag-std
         uses: actions/checkout@v4
 
-      - name: Init asterinas submodule
-        # run: git submodule update --init tag-asterinas
-        working-directory: target-projects/asterinas
-        run: |
-          git clone https://github.com/Artisan-Lab/tag-asterinas.git
-          cd tag-asterinas && git switch 2025-12
+      - name: Check out Asterinas
+        uses: actions/checkout@v4
+        with:
+          repository: Artisan-Lab/tag-asterinas
+          ref: 2025-12
+          path: target/ci/tag-asterinas
 
       - name: Install toolchain
         working-directory: safety-tool
@@ -34,7 +34,7 @@ jobs:
         run: cargo install --path . --locked -Fasterinas
 
       - name: Check Asterinas
-        working-directory: target-projects/asterinas/tag-asterinas
+        working-directory: target/ci/tag-asterinas
         env:
           # valid value: abort_and_emit, abort_and_no_emit, silence_and_emit, and silence_and_no_emit
           RAPX_EXIT_AND_EMIT: silence_and_emit # don't abort if discharges are missing, but still emit diagnostics
@@ -55,7 +55,7 @@ jobs:
 
       - name: Print safety-tool diagnostics
         if: always()
-        working-directory: target-projects/asterinas/tag-asterinas/ostd
+        working-directory: target/ci/tag-asterinas/ostd
         run: cat rapx.err
 
   rustc-doc:
@@ -71,18 +71,24 @@ jobs:
           ./gen_rust_toolchain_toml.rs asterinas
           rustup show
 
+      - name: Check out Asterinas
+        uses: actions/checkout@v4
+        with:
+          repository: Artisan-Lab/tag-asterinas
+          ref: 70d9cebe6d1cf079cd03ae61762b8373989b2e5d
+          path: target/ci/tag-asterinas
+
       - name: Build ostd rustdoc
         env:
           RUSTDOCFLAGS: -Zunstable-options --generate-link-to-definition
         run: |
-          git submodule update --init --checkout target-projects/asterinas/tag-asterinas
-          cd target-projects/asterinas/tag-asterinas/ostd
+          cd target/ci/tag-asterinas/ostd
           cargo doc --no-deps --target x86_64-unknown-none --document-private-items
 
       - name: Upload ostd rustdoc
         uses: actions/upload-artifact@v4
         with:
-          path: target-projects/asterinas/tag-asterinas/target/x86_64-unknown-none/doc
+          path: target/ci/tag-asterinas/target/x86_64-unknown-none/doc
           name: doc-asterinas
 
       - name: Install rustc internal docs
