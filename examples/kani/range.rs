@@ -1,26 +1,27 @@
-//! Generate Kani proofs for the standard library implementation and its contract.
+//! Check examples/common/is_in_bounds.rs with Kani.
 #[path = "../common/mod.rs"]
-mod range_contract;
+mod common;
+
+use quote::ToTokens;
 
 fn main() {
-    let condition = range_contract::postcondition().expect("unresolved is_in_bounds postcondition");
-    let claim = range_contract::equivalence(&condition);
+    let common::Example {
+        function,
+        requires,
+        ensures,
+    } = common::example(include_str!("../common/is_in_bounds.rs"));
+    let name = &function.sig.ident;
+    let source = function.to_token_stream();
     println!(
-        r#"#![feature(get_disjoint_mut_helpers)]
-extern crate core;
-use core::slice::GetDisjointMutIndex;
+        r#"{source}
 
 #[kani::proof]
-fn range_is_in_bounds_ensures_index_in_bound() {{
-    let (start, end, len): (usize, usize, usize) = kani::any();
-    let result = (start..end).is_in_bounds(len);
-    assert!({condition});
-}}
-
-#[kani::proof]
-fn range_contract() {{
-    let (start, end, len, result): (usize, usize, usize, bool) = kani::any();
-    assert!({claim});
+fn check_is_in_bounds() {{
+    let (value, len): (usize, usize) = kani::any();
+    let index = &value;
+    kani::assume({requires});
+    let result = {name}(index, len);
+    assert!({ensures});
 }}"#
     );
 }

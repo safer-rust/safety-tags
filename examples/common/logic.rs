@@ -47,7 +47,11 @@ impl Logic for RustExpr {
         format!("({a} * {b})")
     }
     fn equal(&self, a: &String, b: &String) -> Condition {
-        Condition(format!("({a} == {b})"))
+        match b.as_str() {
+            "true" => Condition(a.clone()),
+            "false" => !Condition(a.clone()),
+            _ => Condition(format!("({a} == {b})")),
+        }
     }
     fn less(&self, a: &String, b: &String) -> Condition {
         Condition(format!("({a} < {b})"))

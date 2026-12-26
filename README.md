@@ -21,7 +21,7 @@ language, [standard library contracts](contracts) and shared
 verification rules. Run `cargo +stable test --workspace --locked` from the
 repository root. The [safety-tool](legacy) linter has its own workspace.
 
-Try the [RAPx, Kani and Verus examples](examples/README.md) to see how each tool checks the same range contract.
+Try the [RAPx, Kani and Verus examples](examples/README.md) to see how each tool checks the same index contract.
 
 This crate defines safety tags and parses Rust tool attributes on stable
 Rust. It re-exports `pred!` from `safety-tags-macros`. RAPx resolves the parsed names against
@@ -404,23 +404,16 @@ comparisons.
 Treat `None` as unresolved. A symbolic condition still needs to be proved
 under the applicable entry premises and current path constraints.
 
-#### Checking a range contract
+#### Checking the same function with three verifiers
 
-The [range host](examples/common/mod.rs) reads the postcondition of
-`GetDisjointMutIndex::is_in_bounds` from the standard library contract database.
-It supplies the endpoints of `self`, the slice length and the boolean return value.
-[Rendering the formula](examples/common/logic.rs) produces a Rust expression.
-
-The [Kani example](examples/kani/range.rs) checks the generated condition
-against the actual `Range<usize>` implementation in Kani's toolchain using
-`get_disjoint_mut_helpers`. A second proof checks the formula for arbitrary
-return values.
-
-The [Verus example](examples/verus/range.rs) verifies the formula for arbitrary
-endpoints, lengths and return values. It does not call the standard library method.
-
-Run either CI job locally with `tests/range_contract.sh kani` or
-`tests/range_contract.sh verus`. Omit the argument to run both.
+[is_in_bounds.rs](examples/common/is_in_bounds.rs) declares both
+`#[safety::requires(ValidNum(len > 0))]` and
+`#[safety::ensures(IndexInBound(index, len) if return)]`.
+RAPx checks the annotated function directly. The [shared adapter](examples/common/mod.rs)
+binds those attributes and renders their conditions with `Property::check_with`.
+[Kani](examples/kani/range.rs) uses an assumption and an assertion around the call.
+[Verus](examples/verus/range.rs) checks the same function body with native
+`requires` and `ensures` clauses. See the [run instructions](examples/README.md).
 
 #### Evidence by declaration
 

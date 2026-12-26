@@ -1,16 +1,29 @@
-//! Generate a Verus proof of the conditional range contract.
+//! Verify examples/common/is_in_bounds.rs with native Verus contracts.
 #[path = "../common/mod.rs"]
-mod range_contract;
+mod common;
+
+use quote::ToTokens;
 
 fn main() {
-    let condition = range_contract::postcondition().expect("unresolved is_in_bounds postcondition");
-    let claim = range_contract::equivalence(&condition);
+    let common::Example {
+        function,
+        requires,
+        ensures,
+    } = common::example(include_str!("../common/is_in_bounds.rs"));
+    let name = function.sig.ident;
+    let inputs = function.sig.inputs.to_token_stream();
+    let syn::ReturnType::Type(_, ty) = function.sig.output else {
+        panic!("expected a return type")
+    };
+    let output = ty.to_token_stream();
+    let body = function.block.to_token_stream();
     println!(
         r#"use vstd::prelude::*;
 verus! {{
-    proof fn range_contract(start: usize, end: usize, len: usize, result: bool) {{
-        assert({claim});
-    }}
+    fn {name}({inputs}) -> (result: {output})
+        requires {requires},
+        ensures {ensures},
+    {body}
 }}
 fn main() {{}}"#
     );
