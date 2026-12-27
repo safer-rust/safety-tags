@@ -11,7 +11,7 @@
 
 See the [RFC](https://github.com/rust-lang/rfcs/pull/3842), [pre-RFC](docs/pre-RFC.md) and [Rust Internals discussion](https://internals.rust-lang.org/t/pre-rfc-safety-property-system/23252) for more details.
 
-The project began as an effort to standardize safety annotations for unsafe APIs in Rust’s `core` and `std` libraries. We have already defined a set of [primitive safety properties](docs/primitive-sp.md) to describe the safety concerns associated with unsafe APIs in the standard library. This [webpage](https://unsafety-propagation-graph.vercel.app/) serves as an interactive visualization of unsafety propagation graph. In addition, we have developed a systematic method to detect annotation discrepancies through program analysis, demonstrating the effectiveness of safety tags. For more details, please refer to our paper:
+The project began as an effort to standardize safety annotations for unsafe APIs in Rust’s `core` and `std` libraries. We have already defined a set of [primitive safety properties](docs/primitive-sp.md) to describe the safety concerns associated with unsafe APIs in the standard library. For more details, please refer to our paper:
 - "[Annotating and Auditing the Safety Properties of Unsafe Rust](https://arxiv.org/abs/2504.21312)", Zihao Rao, Hongliang Tian, Xin Wang, **Hui Xu**, _arXiv:2504.21312_, 2025.
 
 ## Getting started
