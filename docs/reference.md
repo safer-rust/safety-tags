@@ -29,11 +29,11 @@ remains available.
 [src/spec/compound.rs](../src/spec/compound.rs) declares the built-in
 compound tags.
 
-Find a primitive's Rust methods under [src/spec](../src/spec) by converting
-its name to snake case, for example [InBound](../src/spec/in_bound.rs),
-[Init](../src/spec/init.rs) or [Alias](../src/spec/alias.rs). The shared helper
-[`PropertyKind::addr_predicate`](../src/spec/helpers.rs) maps `Align`, `Null` and
-`NonNull` to address predicates.
+Follow each signature’s `Args::check` link in the generated API documentation
+to find its implementation. Most tags have a dedicated [module](../src/spec).
+[Address checks](../src/spec/address.rs) group `Align`, `Null` and `NonNull`.
+[Type containment](../src/spec/contain_no_type.rs) covers `ContainNoType` and
+`NoRawPtr`. [Incomplete checks](../src/spec/todo.rs) share a separate module.
 The [logic modules](../src/logic) supply operations and evidence
 types that these methods can use with concrete values or symbolic terms.
 [contracts](../contracts) contains the standard library API requirements, trait contracts,
@@ -172,8 +172,9 @@ recognize `TobeSpecified` in the standard library data. It maps to the internal
 
 Write each overload as a complete declaration in `spec.rs`. Group the
 signatures under one doc comment. Repeat the tag name and roles in the
-same order. The macro groups signatures by the name of their argument
-view or evidence type.
+same order. The [macro](../macros/src/check_requests.rs) derives the variant
+from the argument type name. For example, `InBoundSliceArgs` produces
+`InBoundArgs::Slice`.
 
 ```rust,ignore
 InBound(p: Target): Precond => InBoundPointerArgs::check;
@@ -181,9 +182,9 @@ InBound(slice: Target, index: Expr): Precond [index_access] => InBoundSliceArgs:
 InBound(p: Target, T: Ty, count: Expr = 1): Precond => InBoundTypedPointerArgs::check;
 ```
 
-Use `<Tag><Variant>Args::check` for every signature. For example,
-`InBoundSliceArgs::check` selects `InBoundArgs::Slice`. Overloads can share an evidence type
-while retaining distinct argument types.
+Use `<Tag><Variant>Args::check` for distinct variants. Signatures that
+share a single argument type, such as the three forms of `NonVolatile`,
+use `<Tag>Args::check`. The evidence type does not select the variant.
 
 After overload resolution, [InBound](../src/spec/in_bound.rs) treats the
 `(Target, Expr)` form as a slice access, including range selections.
@@ -401,7 +402,7 @@ The host supplies allocation identity and storage evidence. A memory adapter
 must preserve mathematical range arithmetic when translating the generated
 conditions to machine integers.
 
-#### Checking the same trait method with RAPx and Kani
+### Checking the same trait method with RAPx and Kani
 
 The [RAPx](../demo/rapx/src/lib.rs) and [Kani](../demo/kani/proof.rs) examples
 declare the contract on the safe `is_in_bounds` method of the unsafe trait
@@ -410,7 +411,7 @@ The Kani harness calls `ValidNum::check` in an assumption
 and `IndexInBound::check_index` in an assertion guarded by the return value.
 Separate Kani harnesses check memory predicates with explicitly supplied operands.
 
-#### Checks by declaration
+### Checks by declaration
 
 | Declaration | Method | Required inputs |
 | --- | --- | --- |
@@ -427,7 +428,7 @@ Separate Kani harnesses check memory predicates with explicitly supplied operand
 | `InBound(p, T[, count])` | `InBoundTypedPointerArgs::check` | Same region facts, with extent computed from the type and count |
 | `InBound(slice, index)` | `InBoundSliceArgs::check` | Element or range selection and slice length |
 | `IndexInBound(index, len)` | `IndexInBoundArgs::check` | Element or normalized half-open range and length |
-| `IndicesDisjoint(left, right)` | `IndicesDisjointArgs::check` | Two ranges in the same index domain, with exclusive ends |
+| `IndicesDisjoint(left, right)` | `IndicesDisjointArgs::check` | Two ranges in the same index domain, with exclusive or open ends |
 | `IndicesInBound(indices, len)` | `IndicesInBoundArgs::check` | Every selection in the array and the indexed slice length |
 | `Init(p)` | `InitPointerArgs::check` | Liveness, slot kind, initialized prefix, offset and inferred count in the same unit |
 | `Init(p, T[, n])` | `InitElementsArgs::check` | Prefix valid for `T` and the requested element range |
@@ -439,7 +440,7 @@ Separate Kani harnesses check memory predicates with explicitly supplied operand
 | `NonOverlap(left, right)` | `NonOverlapPointersArgs::check` | Both addresses and their inferred byte extents |
 | `NonOverlap(left, right, T)` | `NonOverlapTypedPointersArgs::check` | Both addresses and the size of `T` |
 | `NonOverlap(left, right, T, n)` | `NonOverlapElementsArgs::check` | Both addresses, the size of `T` and the element count |
-| `NonVolatile(p[, T, n])` | `NonVolatileArgs::check` | Volatility of the requested range |
+| `NonVolatile(p[, T[, n]])` | `NonVolatileArgs::check` | Volatility of the requested range |
 | `Null(p)` | `NullArgs::check` | Address of `args.p` |
 | `Opened(fd)` | `OpenedArgs::check` | Descriptor sign and known open state |
 | `Owning(p)` | `OwningPointerArgs::check` | Storage, origin and competing owners |
@@ -459,10 +460,10 @@ Separate Kani harnesses check memory predicates with explicitly supplied operand
 | `Unreachable()` | `UnreachableArgs::check` | No operands. The property tree supplies false automatically. |
 | `Unwrap(value, variant)` | `UnwrapArgs::check` | Actual discriminant of `args.value` and expected discriminant of `args.variant` |
 | `ValidCString(p)` | `ValidCStringScanArgs::check` | Readable prefix through the first NUL |
-| `ValidCString(p, n[, with_nul])` | `ValidCStringBytesArgs::check` | Complete requested byte sequence |
+| `ValidCString(p, n[, with_nul])` | `ValidCStringBytesArgs::check` | Requested bytes and a resolver for `n` |
 | `ValidNum(condition, ...)` | `ValidNumArgs::check` | A resolver for each lowered comparison in declaration order |
 | `ValidString(p)` | `ValidStringIteratorArgs::check` | Complete byte sequence in iterator order |
-| `ValidString(p, T, n)` | `ValidStringBytesArgs::check` | Complete byte sequence in address order |
+| `ValidString(p, T, n)` | `ValidStringBytesArgs::check` | Bytes in address order and a resolver for `n` |
 | `ValidTransmute(From, To)` | `ValidTransmuteArgs::check` | Type identity, layouts and allowed bit patterns |
 
 Normalize inclusive ranges before using `IndexInBoundArgs::check`. If a range must
@@ -715,7 +716,7 @@ An unresolved length leaves the obligation open.
 
 With a length, omitting `with_nul` is equivalent to writing
 `ValidCString(p, n, with_nul = true)`. A positional boolean literal is
-also accepted. Existing `ValidCStr` annotations remain valid.
+also accepted.
 
 Use `with_nul = false` for `CString::from_vec_unchecked`, which appends
 a terminator. Use `with_nul = true` for `CString::from_vec_with_nul_unchecked`,
@@ -825,18 +826,9 @@ are inserted during binding and omitted from the displayed call.
 The public `compound::STD_PROPERTIES` constant exposes the
 generated source text for tooling.
 
-Both the macro and the runtime parser store the resolved declaration in
-`CompoundSpec(Declaration<String>)`. Field reads such as `spec.params` and
-calls to `spec.expand` work directly on the wrapper. Callers upgrading from
-0.8.82 pass a fourth argument, `display(role, expr)`, to format each supplied
-operand. The returned properties already carry their origin.
-Use `property.contract_call(names)` for the call with contract roles.
-Reports no longer generate separate explanations or store them in
-`PropertySpec` or `ContractOrigin`. If you previously
-constructed or destructured `CompoundSpec { ... }`, use
-`CompoundSpec(Declaration { ... })` with both names imported from
-`safety_tags::compound`. Set `defaults: vec![]` for declarations
-without defaults. Use `spec.0` to mutate or move declaration fields.
+[`CompoundSpec`](../src/syntax/compound.rs) wraps a `Declaration<String>`.
+Read parameters through `spec.params`. The `display(role, expr)` callback
+formats each supplied operand for `property.contract_call(names)`.
 
 ### Crate-local predicates
 
