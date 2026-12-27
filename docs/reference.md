@@ -407,8 +407,8 @@ conditions to machine integers.
 The [RAPx](../demo/rapx/src/lib.rs) and [Kani](../demo/kani/proof.rs) examples
 declare the contract on the safe `is_in_bounds` method of the unsafe trait
 `SliceIndex`. RAPx checks the `unsafe impl` for `usize` against that contract.
-The Kani harness calls `ValidNum::check` in an assumption
-and `IndexInBound::check_index` in an assertion guarded by the return value.
+The Kani harness checks all lengths, including zero. It asserts
+`IndexInBound::check_index` whenever the method returns true.
 Separate Kani harnesses check memory predicates with explicitly supplied operands.
 
 ### Checks by declaration

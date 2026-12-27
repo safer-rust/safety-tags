@@ -2,29 +2,26 @@
 
 use safety_tags::{
     intrinsic::Allocation,
-    ir::RelOp,
-    spec::{Allocated, IndexInBound, Init, NonOverlap, ValidNum},
+    spec::{Allocated, IndexInBound, Init, NonOverlap},
 };
 
 /// # Safety
-/// For nonzero lengths, returning true must guarantee a valid index.
+/// Returning true must guarantee a valid index for the given length.
 pub unsafe trait SliceIndex {
-    #[safety::requires(ValidNum(len > 0))]
     #[safety::ensures(IndexInBound(self, len) if return)]
     fn is_in_bounds(&self, len: usize) -> bool;
 }
 
-// SAFETY: For nonzero lengths, len - 1 is the last valid index.
+// SAFETY: The comparison excludes the upper bound, including when len is zero.
 unsafe impl SliceIndex for usize {
     fn is_in_bounds(&self, len: usize) -> bool {
-        *self <= len - 1
+        *self < len
     }
 }
 
 #[kani::proof]
 fn check_is_in_bounds() {
     let (index, len): (usize, usize) = kani::any();
-    kani::assume(ValidNum::check(RelOp::Gt, len, 0));
     let result = index.is_in_bounds(len);
     assert!(!result || IndexInBound::check_index(index, len));
 }

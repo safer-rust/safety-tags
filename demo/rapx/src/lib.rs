@@ -2,17 +2,16 @@
 #![register_tool(rapx, safety)]
 
 /// # Safety
-/// For nonzero lengths, returning true must guarantee a valid index.
+/// Returning true must guarantee a valid index for the given length.
 pub unsafe trait SliceIndex {
-    #[safety::requires(ValidNum(len > 0))]
     #[safety::ensures(IndexInBound(self, len) if return)]
     fn is_in_bounds(&self, len: usize) -> bool;
 }
 
-// SAFETY: For nonzero lengths, len - 1 is the last valid index.
+// SAFETY: The comparison excludes the upper bound, including when len is zero.
 #[rapx::verify]
 unsafe impl SliceIndex for usize {
     fn is_in_bounds(&self, len: usize) -> bool {
-        *self <= len - 1
+        *self < len
     }
 }

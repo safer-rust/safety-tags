@@ -5,22 +5,21 @@ safe method of an unsafe trait.
 
 ```rust
 /// # Safety
-/// For nonzero lengths, returning true must guarantee a valid index.
+/// Returning true must guarantee a valid index for the given length.
 pub unsafe trait SliceIndex {
-    #[safety::requires(ValidNum(len > 0))]
     #[safety::ensures(IndexInBound(self, len) if return)]
     fn is_in_bounds(&self, len: usize) -> bool;
 }
 
-// SAFETY: For nonzero lengths, len - 1 is the last valid index.
+// SAFETY: The comparison excludes the upper bound, including when len is zero.
 unsafe impl SliceIndex for usize {
     fn is_in_bounds(&self, len: usize) -> bool {
-        *self <= len - 1
+        *self < len
     }
 }
 ```
 
-The caller must provide a nonzero length so that `len - 1` cannot underflow.
+When `len == 0`, no index is valid, so the method must return false.
 A true return value guarantees `*self < len`. A false return value makes no
 promise. For example, with `len = 4`, returning true for index 4 violates the
 postcondition.
@@ -44,7 +43,6 @@ and `result: SOUND`.
 The [proof harness](kani/proof.rs) calls the Rust predicates directly.
 
 ```rust
-kani::assume(ValidNum::check(RelOp::Gt, len, 0));
 let result = index.is_in_bounds(len);
 assert!(!result || IndexInBound::check_index(index, len));
 ```
