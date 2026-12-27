@@ -1,10 +1,10 @@
 //! Procedural macros for RAPx contract definitions.
 //!
-//! The `pred!` macro serializes a named compound contract into a
+//! The `tag!` macro serializes a named compound contract into a
 //! `#[rapx::def_property("...")]` tool attribute that the RAPx verifier reads
 //! from the crate's MIR/HIR metadata.
 //!
-//! Import `pred!` through `safety_tags::pred` in an annotated crate.
+//! Import `tag!` through `safety_tags::tag` in an annotated crate.
 //! Register the selected tool (`rapx` by default or `safety`) on nightly Rust.
 //!
 //! The body is a boolean combination of the primitive safety properties
@@ -24,7 +24,7 @@ use quote::quote;
 /// can have unsuffixed nonnegative integer defaults. Immutable `let` bindings
 /// before the final predicate expand in declaration order.
 #[proc_macro]
-pub fn pred(input: TokenStream) -> TokenStream {
+pub fn tag(input: TokenStream) -> TokenStream {
     use syn::{Ident, Token, parse::ParseStream};
     let parse = |input: ParseStream<'_>| {
         let tool = if input.peek(Ident) && input.peek2(Token![::]) {
@@ -63,7 +63,7 @@ pub fn define_check_requests(input: TokenStream) -> TokenStream {
         .into()
 }
 
-/// Compile the built-in safety-tags catalog. Crate authors use [`pred!`].
+/// Compile the built-in safety-tags catalog. Crate authors use [`tag!`].
 #[doc(hidden)]
 #[proc_macro]
 pub fn define_compounds(input: TokenStream) -> TokenStream {

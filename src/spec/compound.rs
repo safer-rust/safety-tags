@@ -1,4 +1,4 @@
-//! Built-in compounds share the syntax of user-defined `pred!` contracts.
+//! Built-in compounds share the syntax of user-defined `tag!` contracts.
 //! The macro compiles the boolean tree and parameter references into Rust.
 use safety_tags_macros::define_compounds;
 

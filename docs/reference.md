@@ -517,7 +517,7 @@ The RAPx VM builds Z3 expressions. A concrete
 The middle comparison rejects a negative access length.
 When the allocation size is unknown, RAPx looks for a recorded subrange.
 Without sufficient evidence, the range check returns `UNKNOWN`.
-For a crate-local predicate, use `pred!` and call `Allocated` or `InBound`
+For a crate-local tag, use `tag!` and call `Allocated` or `InBound`
 to obtain the corresponding checks.
 
 ## Slice index contracts
@@ -783,7 +783,7 @@ with rustc and queries byte overlap only when the rule needs it.
 
 ## Defining a compound predicate
 
-Both `define_compounds!` and `pred!` accept tag calls, inline comparisons and
+Both `define_compounds!` and `tag!` accept tag calls, inline comparisons and
 nested `&&` and `||` expressions. For example, the predicate catalog maps
 `addr(p) != 0` to `NonNull(p)` and `addr(p) % align_of(T) == 0` to `Align(p, T)`.
 Parameter roles are optional. When specified, use `Ptr`, `Ty`, `Expr` or `Ident`.
@@ -833,17 +833,17 @@ formats each supplied operand for `property.contract_call(names)`.
 ### Crate-local predicates
 
 For a definition local to a crate, depend on `safety-tags` alone. An unqualified
-`pred!(Readable(...))` emits `rapx::def_property`. With only `safety` registered,
-write `pred!(safety::Readable(...))` to emit `safety::def_property`. The predicate
+`tag!(Readable(...))` emits `rapx::def_property`. With only `safety` registered,
+write `tag!(safety::Readable(...))` to emit `safety::def_property`. The predicate
 name in contracts remains `Readable` in either case.
 
 ```rust
 #![feature(register_tool)]
 #![register_tool(rapx)]
 
-use safety_tags::pred;
+use safety_tags::tag;
 
-pred!(Readable(p: Ptr, T: Ty, n: Expr = 1) -> bool {
+tag!(Readable(p: Ptr, T: Ty, n: Expr = 1) -> bool {
     let a = addr(p);
     a != 0 && a % align_of(T) == 0 && Allocated(p, T, n) && Init(p, T, n)
 });
@@ -858,7 +858,7 @@ For a sized element type and an unsigned count, a predicate can query
 allocation metadata directly.
 
 ```rust,ignore
-pred!(Covered(p: Ptr, T: Ty, n: Expr = 1) -> bool {
+tag!(Covered(p: Ptr, T: Ty, n: Expr = 1) -> bool {
     let a = allocation(p);
     alive(a) && base(a) <= addr(p) && addr(p) + size_of(T) * n <= end(a)
 });

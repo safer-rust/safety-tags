@@ -79,7 +79,7 @@ pub mod loops {
     pub use crate::syntax::loops::*;
 }
 
-pub use safety_tags_macros::pred;
+pub use safety_tags_macros::tag;
 pub use spec::{ArgKind, ContractKind, PropertyKind, PropertySpec};
 
 /// The `Ident` a contract uses for the `'static` lifetime. `'static` is a Rust
