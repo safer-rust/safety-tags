@@ -1,4 +1,4 @@
-<p align="center"><img src="https://raw.githubusercontent.com/safer-rust/safety-tags/main/logo.png" alt="safety-tags" width="60%"></p>
+<p align="left"><img src="https://raw.githubusercontent.com/safer-rust/safety-tags/main/logo.png" alt="safety-tags" width="60%"></p>
 
 # safety-tags (formerly tag-std)
 
