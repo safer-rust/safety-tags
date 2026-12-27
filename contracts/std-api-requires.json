@@ -4578,6 +4578,14 @@
         "T",
         "right"
       ]
+    },
+    {
+      "tag": "InBound",
+      "args": [
+        "mid",
+        "T",
+        "-left"
+      ]
     }
   ],
   "core::slice::ascii::as_ascii_unchecked": [
