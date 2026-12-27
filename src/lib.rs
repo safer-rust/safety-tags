@@ -1,20 +1,43 @@
-//! RAPx safety predicates and source annotations, usable without compiler internals.
+//! Safety contracts for Rust and reusable predicates for verification tools.
 //!
-//! [`spec`] declares the built-in properties. [`syntax`] and [`loops`] parse
-//! source text. [`bind`] and [`expand`] produce the shared [`ir`] using a host's
-//! name and type resolution. [`invariants`] instantiates type rules from [`json`].
+//! A safety tag names a property such as pointer alignment or a valid slice index.
+//! This crate defines the tags and their checks. The verifier resolves program
+//! values and proves that the checks hold.
+//!
+//! # Declare a contract
+//!
+//! The safe method below belongs to an unsafe trait. For a nonzero length,
+//! implementors must guarantee that a `true` result implies `*self < len`.
+//! A `false` result makes no promise about the index.
+//!
+//! ```text
+//! pub unsafe trait SliceIndex {
+//!     #[safety::requires(ValidNum(len > 0))]
+//!     #[safety::ensures(IndexInBound(self, len) if return)]
+//!     fn is_in_bounds(&self, len: usize) -> bool;
+//! }
+//! ```
+//!
+//! [RAPx](https://github.com/safer-rust/safety-tags/blob/main/demo/rapx/src/lib.rs)
+//! reads these annotations and checks the `unsafe impl`. The
+//! [Kani harness](https://github.com/safer-rust/safety-tags/blob/main/demo/kani/proof.rs)
+//! expresses the same contract with an assumption and an assertion using
+//! the Rust predicates directly.
 //!
 //! ```
-//! use safety_tags::{PropertyKind, spec, syntax};
+//! use safety_tags::spec::IndexInBound;
 //!
-//! let attr = syntax::parse_contract_attr("#[safety::requires(Align(p, T))]", "requires")
-//!     .unwrap().unwrap();
-//! let spec = spec::find_spec(&attr.tag).unwrap();
-//! assert_eq!(spec.kind, PropertyKind::Align);
-//! assert_eq!(spec.forms[0].len(), attr.args.len());
+//! assert!(IndexInBound::check_index(3, 4));
+//! assert!(!IndexInBound::check_index(4, 4));
 //! ```
 //!
-//! Check a bound property with the Rust predicates supported by the verifier.
+//! # Integrate a verifier
+//!
+//! Use [`spec`] for the tag catalog and predicate implementations.
+//! To process source annotations, parse `safety::` or `rapx::` attributes with
+//! [`syntax`] and resolve their operands with [`bind`] to build [`ir`] properties.
+//! [`ir::Property::check`] passes each [`spec::CheckRequest`] to your verifier.
+//! This example handles constant addresses and returns `None` for other inputs.
 //!
 //! ```
 //! use safety_tags::{PropertyKind, ir::{ContractExpr, Property, PropertyArg},
@@ -31,6 +54,11 @@
 //! });
 //! assert_eq!(verdict, Some(true));
 //! ```
+
+//!
+//! For symbolic values, use [`ir::Property::check_using`] to combine conditions
+//! for your solver. See the [contract reference](https://github.com/safer-rust/safety-tags/blob/main/docs/reference.md)
+//! for the inputs required by each check.
 
 pub mod bind;
 pub mod intrinsic;
