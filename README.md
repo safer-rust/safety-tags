@@ -2,7 +2,7 @@
 
 # safety-tags (formerly tag-std)
 
-[![license: MPL 2.0](https://img.shields.io/badge/license-MPL%202.0-brightgreen)](./LICENSE-MPL)
+[![license: MPL 2.0](https://img.shields.io/badge/license-MPL%202.0-brightgreen)](./LICENSE-MPL) [![crates.io](https://img.shields.io/badge/crates.io-latest-orange)](https://crates.io/crates/safety-tags) [![docs.rs](https://img.shields.io/badge/docs-docs.rs-blue)](https://docs.rs/safety-tags)
 
 ## Project background
 
