@@ -12,22 +12,30 @@ See the [RFC](https://github.com/rust-lang/rfcs/pull/3842), [pre-RFC](docs/pre-R
 The project is named tag-std because it was originally intended to standardize safety property annotations for unsafe code within the Rust core and standard libraries through a simple yet precise tag-based approach. We have already defined a set of [primitive safety properties](docs/primitive-sp.md) to describe the safety concerns associated with unsafe APIs in the standard library. This [webpage](https://unsafety-propagation-graph.vercel.app/) serves as an interactive visualization of unsafety propagation graph. In addition, we have developed a systematic method to detect annotation discrepancies through program analysis, demonstrating the effectiveness of safety tags. For more details, please refer to our paper:
 - "[Annotating and Auditing the Safety Properties of Unsafe Rust](https://arxiv.org/abs/2504.21312)", Zihao Rao, Hongliang Tian, Xin Wang, **Hui Xu**, _arXiv:2504.21312_, 2025.
 
-With the static linter [safety-tool](https://github.com/safer-rust/safety-tags/tree/backup/safety-tool), we are also exploring the application of this approach to Rust projects beyond the standard library, including [Rust-for-Linux](https://github.com/rust-for-linux) and [Asterinas](https://github.com/asterinas/asterinas). You can find all of our contributions and fixes in [track-record](https://github.com/safer-rust/track-record).
-
 ## Getting started
 
-This function requires a nonzero length so that `len - 1` is safe.
-If it returns `true`, the index must be less than `len`.
+The safe method `SliceIndex::is_in_bounds` requires a nonzero length.
+Implementors of this unsafe trait must guarantee that a `true` result
+means the index is less than `len`.
 
 ```rust
 #![feature(register_tool)]
 #![register_tool(rapx, safety)]
 
+/// # Safety
+/// For nonzero lengths, returning true must guarantee a valid index.
+pub unsafe trait SliceIndex {
+    #[safety::requires(ValidNum(len > 0))]
+    #[safety::ensures(IndexInBound(self, len) if return)]
+    fn is_in_bounds(&self, len: usize) -> bool;
+}
+
+// SAFETY: For nonzero lengths, len - 1 is the last valid index.
 #[rapx::verify]
-#[safety::requires(ValidNum(len > 0))]
-#[safety::ensures(IndexInBound(index, len) if return)]
-pub fn is_in_bounds(index: &usize, len: usize) -> bool {
-    *index <= len - 1
+unsafe impl SliceIndex for usize {
+    fn is_in_bounds(&self, len: usize) -> bool {
+        *self <= len - 1
+    }
 }
 ```
 
@@ -37,6 +45,7 @@ Run the workspace tests with `cargo +stable test --workspace --locked`.
 ## Reference
 
 - [Origin of safety properties](docs/sp-origin.md)
-- [Standard library contracts](contracts)
+- [Primitive safety properties](docs/primitive-sp.md)
+- [Standard library contract files](contracts/)
 - [Tag definitions and verification rules](docs/reference.md)
 - [Integrating another verifier](docs/reference.md#using-the-rules-in-another-verifier)

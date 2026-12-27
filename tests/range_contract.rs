@@ -1,24 +1,30 @@
-fn function(path: &str, name: &str) -> syn::ItemFn {
+fn example(path: &str) -> (syn::ItemTrait, syn::ItemImpl) {
     let source = std::fs::read_to_string(path).unwrap();
-    syn::parse_file(&source)
-        .unwrap()
-        .items
-        .into_iter()
-        .find_map(|item| match item {
-            syn::Item::Fn(f) if f.sig.ident == name => Some(f),
-            _ => None,
-        })
-        .unwrap_or_else(|| panic!("missing {name} in {path}"))
+    let file = syn::parse_file(&source).unwrap();
+    let mut declaration = None;
+    let mut implementation = None;
+    for item in file.items {
+        match item {
+            syn::Item::Trait(t) if t.ident == "SliceIndex" => declaration = Some(t),
+            syn::Item::Impl(mut i)
+                if i.trait_
+                    .as_ref()
+                    .is_some_and(|(_, name, _)| name.is_ident("SliceIndex")) =>
+            {
+                i.attrs
+                    .retain(|attr| attr.path().segments[0].ident != "rapx");
+                implementation = Some(i);
+            }
+            _ => {}
+        }
+    }
+    (declaration.unwrap(), implementation.unwrap())
 }
 
 #[test]
 fn same_contract_and_body_in_rapx_and_kani() {
-    let target = |path| {
-        let mut f = function(path, "is_in_bounds");
-        f.attrs
-            .retain(|attr| attr.path().segments[0].ident == "safety");
-        f
-    };
-    let rapx = target("demo/rapx/src/lib.rs");
-    assert_eq!(target("demo/kani/proof.rs"), rapx);
+    assert_eq!(
+        example("demo/rapx/src/lib.rs"),
+        example("demo/kani/proof.rs")
+    );
 }

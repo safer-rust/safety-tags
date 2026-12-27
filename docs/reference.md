@@ -64,11 +64,8 @@ intervals directly from Rust syntax trees. For example,
 5. The [report renderer](../src/ir/render.rs) formats these properties. RAPx
    implements `ir::Names` to supply local, field and method names.
 
-To combine existing tags, see [Defining a compound predicate](#defining-a-compound-predicate). For a new
-primitive, start with a signature in [spec](../src/spec.rs). Map address checks in
-`PropertyKind::addr_predicate`. For other primitives, implement the rule in Rust
-in the appropriate [spec module](../src/spec) and connect the verifier's
-operands through `native_check`.
+To combine existing tags, see [Defining a compound predicate](#defining-a-compound-predicate). For a new primitive,
+see [Where to add a tag](#where-to-add-a-tag).
 
 Run `cargo +stable test -p safety-tags -p safety-tags-macros -p safety-tags-syntax` from the workspace
 root. [The IR tests](../tests/ir.rs) use simple handles and need no rustc internals.
@@ -126,7 +123,7 @@ Every overload shares the roles after the signature. The first role is the
 default. For example, `Init` declares `Precond | Hazard | Option`.
 Each signature ends with a semicolon. Implement the rule on the tag and
 bind its operands in the corresponding `Args::check`. CI checks links to
-these methods and compiles the adapters and integration tests. For example, [Init](../src/spec/init.rs)
+these methods and runs the integration tests. For example, [Init](../src/spec/init.rs)
 combines integer bounds with evidence about writes.
 
 | Attribute | Meaning |
@@ -302,6 +299,37 @@ endpoints using mathematical integers and calls the generated
 `Allocated::check_interval_with`. A Rust host with an offset and length can
 use `Allocated::check_offset_range` to reject addition overflow.
 
+## Using the rules in another verifier
+
+Choose the entry point based on what your verifier already has.
+
+| Input | Entry point |
+| --- | --- |
+| Resolved values | Call a Rust predicate directly, as in the [Kani harnesses](../demo/kani/proof.rs). |
+| A bound property with concrete operands | Use `Property::check` and match each `CheckRequest` to its [declared check](#checks-by-declaration). |
+| A bound property with symbolic operands | Use `Property::check_using` to build a condition for your solver. |
+
+### Checking resolved values
+
+```rust
+use safety_tags::spec::{IndexInBound, Init, NonOverlap};
+
+assert!(IndexInBound::check_index(3, 4));
+assert!(Init::check_elements(4, 2, 2)); // Elements 2 and 3 are in the initialized prefix.
+assert!(NonOverlap::check_bytes(100, 4, 104, 8));
+```
+
+Each predicate checks only the facts its operands describe. For example,
+`Init::check_elements` checks prefix coverage. The verifier must first
+establish that the storage is valid and the prefix holds initialized
+elements of the requested type.
+
+When a check needs the verifier’s memory model, supply a lookup.
+For `Allocated::check_bytes(pointer, bytes, lookup)`, return
+[`Some(Allocation::Region { size_bytes, offset_bytes })`](../src/intrinsic.rs) after checking provenance and
+any allocator constraint. Return `Some(Allocation::Rejected)` for known
+invalid storage and `None` when the evidence is missing.
+
 ### Checking a property
 
 Use `Property::check` to check an expanded tree with ordinary Rust predicates.
@@ -321,18 +349,14 @@ For `Allocated(p, T, n)`, the library passes `T` to `size_of`, the
 explicit count expression to `eval_count`, and `p` to `allocation`.
 An omitted count uses the declared default. An unresolved count stays
 unknown. The allocator overload also passes its allocator name to the
-query. See [the reference adapter](../tests/check_requests.rs).
+query. See [the integration tests](../tests/check_requests.rs).
 
 Return `None` for missing facts and unsupported forms. Any unresolved atom
 makes the entire tree unresolved, even in a disjunction. The library handles
 `Unreachable()` as false. Use `Property::conjunction` to combine a list of
 properties or `CheckRequest::from_property` to inspect a single atom.
 
-When migrating from 0.9, replace `property.check_with(logic, host)` with
-`property.check_using(|| logic.truth(), callback)`. Move the relevant
-`CheckHost` methods into the callback or call them as local helpers. Match
-the signature before resolving its evidence. Use `TypedEvidence` in place
-of the old `TypedFacts` alias.
+### Building a symbolic condition
 
 For symbolic terms, use `Property::check_using`. Supply a true term and a
 closure that builds the condition for each supported request. The library
@@ -377,11 +401,12 @@ The host supplies allocation identity and storage evidence. A memory adapter
 must preserve mathematical range arithmetic when translating the generated
 conditions to machine integers.
 
-#### Checking the same function with RAPx and Kani
+#### Checking the same trait method with RAPx and Kani
 
 The [RAPx](../demo/rapx/src/lib.rs) and [Kani](../demo/kani/proof.rs) examples
-declare the same precondition and conditional postcondition. RAPx reads the
-attributes directly. The Kani harness calls `ValidNum::check` in an assumption
+declare the contract on the safe `is_in_bounds` method of the unsafe trait
+`SliceIndex`. RAPx checks the `unsafe impl` for `usize` against that contract.
+The Kani harness calls `ValidNum::check` in an assumption
 and `IndexInBound::check_index` in an assertion guarded by the return value.
 Separate Kani harnesses check memory predicates with explicitly supplied operands.
 
@@ -546,60 +571,6 @@ length, input length and available generic element size. It checks that
 the input is feasible and asks whether any matching result remains possible
 on this path. The returned address and length stay free of model bindings.
 An unresolved result can therefore remain `UNKNOWN`.
-
-## Using the rules in another verifier
-
-The verifier resolves operands, collects facts from its execution state and
-proves symbolic expressions. The property implementation decides how facts
-combine, which evidence takes precedence and when to query more facts.
-
-If your tool already knows the operands, call the Rust predicates directly.
-These examples need no implementation of `Logic`.
-
-```rust
-use safety_tags::spec::{IndexInBound, Init, NonOverlap};
-
-assert!(IndexInBound::check_index(3, 4));
-assert!(Init::check_elements(4, 2, 2)); // [2, 4) in a known initialized prefix
-assert!(NonOverlap::check_bytes(100, 4, 104, 8));
-```
-
-For `Allocated::check_bytes(pointer, bytes, lookup)`, the verifier supplies
-a lookup from the pointer to [allocation information](../src/intrinsic.rs).
-Preserve provenance and any allocator constraint. For `Init`, establish
-storage validity and the element type before checking prefix coverage.
-A byte interval of length zero cannot overlap another byte interval.
-For slice indices use `NonOverlap::indices_overlap` instead. An empty index
-range strictly inside another index range still intersects it.
-
-For symbolic operands, use the corresponding formula builders or generate
-Rust expressions for a specification backend. Supply side-effect-free
-operands with the correct integer domain. The [order predicates](../src/spec/helpers.rs)
-generate all three forms from the same comparisons. For a whole property
-tree, use [the dispatcher](#checking-a-property).
-
-Use `check` for a primary verdict and `check_*` for a specific obligation.
-Formula builders and operand resolvers have descriptive names such as
-`InBound::check_range` and `ValidStringArgs::input`.
-
-Concrete checks that return `Option<bool>` use `Some(true)` for a
-successful check, `Some(false)` for a failed check and `None` for missing
-evidence. For a partial check, continue with the remaining obligations.
-A successful storage check alone does not establish bounds or initialization.
-
-| Operation | Rule | Evidence supplied by the verifier |
-| --- | --- | --- |
-| Access tracked storage | `Allocated::check_storage`, `Init::check_storage` | Storage liveness, slot type and parameter origin where applicable |
-| Check current storage liveness | `Alive::check` | Dangling flag and storage liveness evidence |
-| Check an explicit or return lifetime | `Alive::check_lifetime` | Source region lookup, required region and outlives relation |
-| Access a typed value | `Typed::check` | `TypedEvidence` with the requested type, element count, byte extent and queries for storage, fields, alignment and sizes |
-| Inspect slot initialization | `Init::check_maybe_uninit` | Complete byte writes and unwritten origins |
-| Validate a byte range | `ValidString::check_range`, `ValidCString::check_range` | Liveness, byte order for UTF-8 or recorded contracts for C strings |
-| Reduce a SIMD mask | `ValidNum::mask_lane` | Lane value and the all-ones value in its integer representation |
-
-Formula builders use the caller's `Logic` implementation. For example,
-`ValidNum::mask_lane` yields a boolean for concrete integers or a constraint
-for symbolic integers. The host decides how to prove the constraint.
 
 ## Typed ranges
 
