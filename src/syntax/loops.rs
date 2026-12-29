@@ -25,7 +25,24 @@ impl std::fmt::Display for LoopAnnotationKind {
 
 /// Return `None` for unrelated attributes and a diagnostic for an invalid loop clause.
 pub fn read_clause(text: &str) -> Option<(LoopAnnotationKind, syn::Result<Vec<LoopTerm>>)> {
-    let (name, attr) = super::scoped_attribute(text, &["loops"]).ok()??;
+    let attr = syn::parse::Parser::parse_str(super::parse_outer_attr, text).ok()?;
+    if let Some(name) = super::scoped_name(&attr, &["loops", "invariant"]) {
+        let kind = LoopAnnotationKind::Invariant;
+        let result = match &attr.meta {
+            Meta::List(list)
+                if name == "any" && matches!(list.delimiter, MacroDelimiter::Paren(_)) =>
+            {
+                let args = &list.tokens;
+                syn::parse2(quote::quote!(any(#args))).map(|term| vec![term])
+            }
+            _ => Err(syn::Error::new_spanned(
+                attr,
+                "expected loops::invariant::any(...)",
+            )),
+        };
+        return Some((kind, result));
+    }
+    let name = super::scoped_name(&attr, &["loops"])?;
     let name = match name.as_str() {
         "requires" => {
             return Some((
@@ -98,24 +115,30 @@ pub enum LoopTerm {
     },
 }
 
+impl LoopTerm {
+    pub(crate) fn from_predicate(mut expr: Expr) -> syn::Result<Self> {
+        // Init also accepts local array targets. Leave selection of
+        // the element type to the host's init_target implementation.
+        if let Expr::Call(call) = &mut expr
+            && identifier(&call.func).as_deref() == Ok("Init")
+        {
+            if call.args.len() == 1 {
+                call.args.push(syn::parse_quote!(_));
+            }
+            if call.args.len() == 2 {
+                call.args.push(syn::parse_quote!(1));
+            }
+        }
+        crate::syntax::reject_bare_operation(&expr)?;
+        Ok(Self::Predicate(expr))
+    }
+}
+
 impl syn::parse::Parse for LoopTerm {
     fn parse(input: syn::parse::ParseStream<'_>) -> syn::Result<Self> {
-        let mut expr: Expr = input.parse()?;
+        let expr: Expr = input.parse()?;
         if !input.peek(Token![@]) {
-            // Init also accepts local array targets. Leave selection of
-            // the element type to the host's init_target implementation.
-            if let Expr::Call(call) = &mut expr
-                && identifier(&call.func).as_deref() == Ok("Init")
-            {
-                if call.args.len() == 1 {
-                    call.args.push(syn::parse_quote!(_));
-                }
-                if call.args.len() == 2 {
-                    call.args.push(syn::parse_quote!(1));
-                }
-            }
-            crate::syntax::reject_bare_operation(&expr)?;
-            return Ok(Self::Predicate(expr));
+            return Self::from_predicate(expr);
         }
         input.parse::<Token![@]>()?;
         let label: syn::Ident = input.parse()?;
@@ -225,7 +248,14 @@ pub fn predicate(term: &Expr, site: LoopAnnotationKind) -> Result<Predicate<'_>,
     match kind {
         Some(K::ValidNum) if args.len() == 1 => Ok(Predicate::Comparison(args[0])),
         Some(
-            kind @ (K::Align | K::Allocated | K::Typed | K::Owning | K::Alias | K::NonOverlap),
+            kind @ (K::Align
+            | K::Allocated
+            | K::Typed
+            | K::Null
+            | K::NonNull
+            | K::Owning
+            | K::Alias
+            | K::NonOverlap),
         ) if site == LoopAnnotationKind::Invariant
             && (kind != K::NonOverlap || args.len() == 4) =>
         {
@@ -235,7 +265,9 @@ pub fn predicate(term: &Expr, site: LoopAnnotationKind) -> Result<Predicate<'_>,
                     (*target, None, Some(*ty), None)
                 }
                 (K::Allocated, [target, ty, count]) => (*target, None, Some(*ty), Some(*count)),
-                (K::Owning | K::Alias, [target]) => (*target, None, None, None),
+                (K::Null | K::NonNull | K::Owning | K::Alias, [target]) => {
+                    (*target, None, None, None)
+                }
                 (K::NonOverlap, [first, second, ty, count]) => {
                     (*first, Some(*second), Some(*ty), Some(*count))
                 }

@@ -199,6 +199,17 @@ pub fn any<T: Copy, D: Copy, R: Copy>(
     exprs: &[Expr],
     bind: impl Fn(&str, &[Expr]) -> Result<Vec<Property<T, D, R>>, String>,
 ) -> Result<Property<T, D, R>, String> {
+    bind_alternatives(exprs, |term| {
+        let (name, args) = syntax::predicate_parts(term)
+            .map_err(|_| "any(...) expects tags, comparisons or (P1, P2, ...) groups")?;
+        bind(&name, &args)
+    })
+}
+
+fn bind_alternatives<T: Copy, D: Copy, R: Copy>(
+    exprs: &[Expr],
+    bind: impl Fn(&Expr) -> Result<Vec<Property<T, D, R>>, String>,
+) -> Result<Property<T, D, R>, String> {
     if exprs.len() < 2 {
         return Err(format!(
             "any(...) requires at least 2 disjuncts, got {}",
@@ -210,9 +221,7 @@ pub fn any<T: Copy, D: Copy, R: Copy>(
         let (branch, role) = syntax::alternative(expr).map_err(|err| err.to_string())?;
         let mut group = Vec::new();
         let mut add = |term: &Expr| -> Result<(), String> {
-            let (name, args) = syntax::predicate_parts(term)
-                .map_err(|_| "any(...) expects tags, comparisons or (P1, P2, ...) groups")?;
-            group.extend(bind(&name, &args)?);
+            group.extend(bind(term)?);
             Ok(())
         };
         match syntax::unparen(&branch) {

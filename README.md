@@ -60,3 +60,20 @@ Use `Allocated(p, _, n)` to supply a count while inferring the element type.
 An explicit type takes precedence, so `Align(p, u64)` requests the alignment
 of `u64`. If the host cannot determine the pointee, binding fails.
 The two-argument slice form `InBound(slice, index)` retains its usual meaning.
+
+## Loop alternatives
+
+A loop invariant can hold through different alternatives on different visits.
+Each tuple groups predicates that must hold together. For a nullable cursor,
+write the following before the loop.
+
+```rust,ignore
+#[rapx::loops::invariant::any(
+    Null(current),
+    (Align(current), ValidPtr(current), Typed(current), Owning(current))
+)]
+while !current.is_null() { /* advance current */ }
+```
+
+The equivalent inline form is `#[rapx::loops::invariant(any(...))]`.
+Both forms require at least two alternatives.

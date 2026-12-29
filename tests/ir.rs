@@ -862,3 +862,67 @@ fn reference_and_drop_shorthand_preserves_every_obligation() {
         assert!(Scope.call(tag, &[parse_quote!(bad)]).is_err());
     }
 }
+
+impl loops::BindLoop<&'static str, ()> for Scope {
+    fn pointer(&self, e: &Expr, _: &str) -> Result<(ContractPlace, &'static str), String> {
+        Ok((bind::parse_named_place(e).ok_or("unknown pointer")?, "node"))
+    }
+    fn integer(&self, e: &Expr) -> Result<E<&'static str, ()>, String> {
+        loops::integer_literal(e)
+    }
+    fn operand(&self, e: &Expr) -> Result<E<&'static str, ()>, String> {
+        self.integer(e)
+    }
+    fn prefix_integer(&self, e: &Expr) -> Result<E<&'static str, ()>, String> {
+        self.integer(e)
+    }
+    fn index_array(&self, _: &Expr) -> Result<E<&'static str, ()>, String> {
+        unreachable!()
+    }
+    fn memory_pointer(&self, _: &Expr) -> Result<(ContractPlace, &'static str), String> {
+        unreachable!()
+    }
+    fn pointee(&self, _: &Expr, actual: &'static str, _: &str) -> Result<&'static str, String> {
+        Ok(actual)
+    }
+    fn init_target(&self, e: &Expr, _: &Expr) -> Result<(ContractPlace, &'static str), String> {
+        self.pointer(e, "Init")
+    }
+}
+
+#[test]
+fn loop_alternatives_preserve_groups_and_reject_invalid_branches() {
+    use loops::BindLoop;
+    let read = |text: &str| -> Result<Vec<Prop>, String> {
+        let (site, terms) = loops::read_clause(text).unwrap();
+        assert_eq!(site, LoopAnnotationKind::Invariant);
+        Scope.bind(site, &terms.map_err(|e| e.to_string())?)
+    };
+    let args = "Null(Arg_0), (Align(Arg_0), ValidPtr(Arg_0, _, 2), Typed(Arg_0), Owning(Arg_0))";
+    let result = read(&format!("#[rapx::loops::invariant::any({args})]")).unwrap();
+    assert_eq!(
+        result,
+        read(&format!("#[safety::loops::invariant(any({args}))]")).unwrap()
+    );
+    let [null, live] = result[0].disjuncts() else {
+        panic!()
+    };
+    assert_eq!(null.kind(), Some(K::Null));
+    assert_eq!(live.conjuncts().len(), 5);
+    assert!(live.contains_kind(K::Size) && live.contains_kind(K::NonNull));
+    live.visit_atoms(&mut |atom| {
+        if matches!(atom.kind, K::Allocated | K::InBound) {
+            assert_eq!(&atom.args[1..], &[A::Ty("node"), A::Expr(E::Const(2))]);
+        }
+    });
+    for bad in [
+        "",
+        "Null(Arg_0)",
+        "Null(Arg_0), ()",
+        "Null(Arg_0), Unknown(Arg_0)",
+        "Null(Arg_0), Typed(bad)",
+    ] {
+        assert!(read(&format!("#[rapx::loops::invariant::any({bad})]")).is_err());
+    }
+    assert!(loops::read_clause("#[other::loops::invariant::any(A, B)]").is_none());
+}

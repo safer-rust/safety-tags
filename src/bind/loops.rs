@@ -111,6 +111,59 @@ pub trait BindLoop<T: Copy + Eq, D: Copy + Eq> {
                 ));
             }
         };
+        if site == LoopAnnotationKind::Invariant
+            && let Expr::Call(call) = unparen(term)
+        {
+            match crate::loops::identifier(&call.func)?.as_str() {
+                "any" => {
+                    let branches = call.args.iter().cloned().collect::<Vec<_>>();
+                    return super::bind_alternatives(&branches, |expr| {
+                        let term =
+                            LoopTerm::from_predicate(expr.clone()).map_err(|e| e.to_string())?;
+                        let property = self.bind_term(site, &term)?;
+                        Ok(match property {
+                            Property::And(and) => and.conjuncts,
+                            other => vec![other],
+                        })
+                    });
+                }
+                "ValidPtr" => {
+                    let args = call.args.iter().collect::<Vec<_>>();
+                    let [target, tail @ ..] = args.as_slice() else {
+                        return Err("expected ValidPtr(pointer[, type[, count]])".into());
+                    };
+                    let (place, actual) = self.pointer(target, "ValidPtr")?;
+                    if place.projections.contains(&ContractProjection::Deref) || tail.len() > 2 {
+                        return Err("expected ValidPtr(pointer[, type[, count]])".into());
+                    }
+                    let ty = match tail.first() {
+                        None | Some(Expr::Infer(_)) => actual,
+                        Some(expr) => self.pointee(expr, actual, "ValidPtr")?,
+                    };
+                    let n = match tail.get(1) {
+                        Some(n) => self.integer(n)?,
+                        None => ContractExpr::Const(1),
+                    };
+                    let ptr = Value(Place(place));
+                    let access = vec![ptr.clone(), Ty(ty), Value(n)];
+                    // Keep the size-zero alternative, including for generic pointees.
+                    return Ok(Property::new_and(vec![
+                        Property::new_atom(K::NonNull, vec![ptr]),
+                        Property::new_or(vec![
+                            Property::new_atom(
+                                K::Size,
+                                vec![Ty(ty), Value(ContractExpr::Const(0))],
+                            ),
+                            Property::new_and(vec![
+                                Property::new_atom(K::Allocated, access.clone()),
+                                Property::new_atom(K::InBound, access),
+                            ]),
+                        ]),
+                    ]));
+                }
+                _ => {}
+            }
+        }
         match predicate(term, site)? {
             Predicate::Comparison(term) => {
                 let comparison = crate::bind::bind_comparison(unparen(term), |expr| {
