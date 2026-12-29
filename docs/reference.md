@@ -803,8 +803,12 @@ struct Batch {
 
 The tag name starts with an uppercase letter. Pass one or more scalar or raw
 pointer fields by value in parameter order. Alternatively, use `&self` alone
-inside an inherent impl and apply the tag to `self`. Function type parameters
-are unsupported. The roles `Ptr`, `Ty`,
+inside an inherent impl and apply the tag to `self`. A module-level predicate
+can declare type parameters inferred from its fields. For example, apply
+`tag!(BothNull<T>(a: *mut T, b: *mut T) -> bool { a.is_null() && b.is_null() });`
+as `#[rapx::invariant(BothNull(head, tail))]`. Both pointers must have the same
+pointee type. Explicit lifetime and const parameters are unsupported.
+The roles `Ptr`, `Ty`,
 `Expr`, and `Ident` select the compound grammar below.
 
 Rust bodies can contain local mutation and loops. RAPx can report `UNKNOWN`

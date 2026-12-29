@@ -88,7 +88,8 @@ fn concrete_types_select_rust_predicates() {
     for invalid in [
         quote!(small(n: usize) -> bool { n < 4 }),
         quote!(SizeOf(n: usize) -> usize { n }),
-        quote!(Generic<T>(a: T) -> bool { true }),
+        quote!(Generic<const N: usize>(a: usize) -> bool { a == N }),
+        quote!(Borrowed<'a>(a: &'a usize) -> bool { *a != 0 }),
     ] {
         assert!(crate::rust_tag::expand(&tool, &invalid).is_err());
     }
@@ -103,6 +104,17 @@ fn field_parameters_preserve_signature_and_body() {
     let expected: syn::ItemFn = syn::parse_quote!(fn #source);
     assert_eq!(item.sig.inputs, expected.sig.inputs);
     assert_eq!(item.block, expected.block);
+}
+
+#[test]
+fn generic_predicate_preserves_type_parameters() {
+    let tool = syn::parse_quote!(rapx);
+    let source = quote!(Linked<T>(head: *mut Node<T>, tail: *mut Node<T>) -> bool { head == tail });
+    let generated = crate::rust_tag::expand(&tool, &source).unwrap().unwrap();
+    let item = syn::parse2::<syn::ItemFn>(generated).unwrap();
+    let expected: syn::ItemFn = syn::parse_quote!(fn #source);
+    assert_eq!(item.sig.generics, expected.sig.generics);
+    assert_eq!(item.sig.inputs, expected.sig.inputs);
 }
 
 #[test]

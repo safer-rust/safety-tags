@@ -37,10 +37,15 @@ pub(super) fn expand(tool: &Ident, source: &TokenStream) -> syn::Result<Option<T
             "use either &self alone or a list of field parameters",
         ));
     }
-    if !sig.generics.params.is_empty() {
+    if sig
+        .generics
+        .params
+        .iter()
+        .any(|p| !matches!(p, syn::GenericParam::Type(_)))
+    {
         return Err(syn::Error::new_spanned(
             sig,
-            "Rust tags cannot declare function type parameters",
+            "Rust tags support only type parameters",
         ));
     }
     if !matches!(&sig.output, ReturnType::Type(_, ty) if matches!(&**ty, Type::Path(path) if path.path.is_ident("bool")))

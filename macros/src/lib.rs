@@ -26,6 +26,7 @@ use quote::quote;
 /// e.g. `tag!(Positive(value: usize) -> bool { value > 0 });`, the macro emits
 /// a private predicate function for RAPx to analyze. Declare it alongside
 /// the struct or in its inherent impl. The name must begin with a capital letter.
+/// Module-level predicates can declare type parameters inferred from the fields.
 #[proc_macro]
 pub fn tag(input: TokenStream) -> TokenStream {
     use syn::{Ident, Token, parse::ParseStream};
