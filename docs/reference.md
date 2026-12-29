@@ -848,8 +848,12 @@ Add a declaration to `define_compounds!` in
 [src/spec/compound.rs](../src/spec/compound.rs).
 
 ```rust,ignore
+ZST(T: Ty) -> bool {
+    Size(T, 0)
+}
+
 ValidPtr(p: Ptr, T: Ty?, n: Expr = 1) -> bool {
-    NonNull(p) && (Size(T, 0) || Deref(p, T, n))
+    NonNull(p) && (ZST(T) || Deref(p, T, n))
 }
 ```
 
@@ -863,8 +867,8 @@ The following forms are equivalent when `T` is the pointee type of `src`.
 - `ValidPtr(src, T)`
 - `ValidPtr(src, T, 1)`
 
-All three expand to `NonNull(src) && (Size(T, 0) || Deref(src, T, 1))`.
-For a zero-sized type (ZST), the `Size(T, 0)` branch satisfies the
+All three expand to `NonNull(src) && (ZST(T) || Deref(src, T, 1))`.
+`ZST(T)` expands to `Size(T, 0)`. For a zero-sized type this satisfies the
 disjunction. The pointer must still be non-null.
 
 The macro builds the boolean tree and records positional parameter references
@@ -882,7 +886,7 @@ formats each supplied operand for `property.contract_call(names)`.
 
 [`CompoundSpec::expand`](../src/bind/expand.rs) does not infer pointee types.
 If you call it directly, resolve omitted types before expansion. Passing only
-`src` to the `ValidPtr` expander skips the `Size(T, 0)` branch and yields
+`src` to the `ValidPtr` expander skips the `ZST(T)` branch and yields
 `NonNull(src) && Deref(src)`.
 
 ### Crate-local predicates

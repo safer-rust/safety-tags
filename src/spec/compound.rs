@@ -3,6 +3,11 @@
 use safety_tags_macros::define_compounds;
 
 define_compounds! {
+    /// The type occupies zero bytes.
+    ZST(T: Ty) {
+        Size(T, 0)
+    }
+
     /// The pointer can be safely dereferenced: in-bounds and within a live allocation.
     Deref(p: Ptr, T: Ty?, n: Expr = 1) {
         Allocated(p, T, n) && InBound(p, T, n)
@@ -13,7 +18,7 @@ define_compounds! {
     /// non-nullness alone suffices ("every non-null pointer is valid for size-0
     /// accesses"; a null pointer is *never* valid).
     ValidPtr(p: Ptr, T: Ty?, n: Expr = 1) {
-        NonNull(p) && (Size(T, 0) || Deref(p, T, n))
+        NonNull(p) && (ZST(T) || Deref(p, T, n))
     }
 
     /// A raw pointer meets all requirements for sound `&T`/`&mut T` conversion:

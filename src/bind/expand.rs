@@ -97,11 +97,12 @@ impl CompoundSpec {
                                 self.name
                             ));
                         }
-                        // Omit a leaf like Size(T, 0) when T is omitted.
-                        // Truncate only a trailing sequence of omitted parameters.
-                        if args[idx..]
-                            .iter()
-                            .any(|a| !matches!(a, CompoundArg::Param(j) if *j >= exprs.len()))
+                        // Keep a shorter call like Deref(p), but omit ZST(T)
+                        // and Size(T, 0) when T is absent.
+                        if resolved.is_empty()
+                            || args[idx..]
+                                .iter()
+                                .any(|a| !matches!(a, CompoundArg::Param(j) if *j >= exprs.len()))
                         {
                             return Ok(None);
                         }

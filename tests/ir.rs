@@ -637,6 +637,18 @@ fn memory_access_defaults_only_an_omitted_count() {
 }
 
 #[test]
+fn zst_expands_to_zero_bytes() {
+    use bind::Signature;
+    let mut zst = Scope.call("ZST", &[parse_quote!(T)]).unwrap();
+    let size = Scope
+        .call("Size", &[parse_quote!(T), parse_quote!(0)])
+        .unwrap();
+    assert_eq!(zst[0].origin().unwrap().name, "ZST");
+    zst[0].clear_origin();
+    assert_eq!(zst, size);
+}
+
+#[test]
 fn compound_reports_keep_supplied_arguments_on_each_property() {
     let spec = Registry::builtins().lookup("ValidPtr").unwrap();
     for args in [
@@ -647,6 +659,10 @@ fn compound_reports_keep_supplied_arguments_on_each_property() {
             .expand(
                 &args,
                 |tag, operands| match tag {
+                    "ZST" => {
+                        assert_eq!(operands, &[parse_quote!(T)]);
+                        vec![Prop::new_simple(K::Size)]
+                    }
                     "Deref" => {
                         assert_eq!(operands.len(), if args.len() == 1 { 1 } else { 3 });
                         vec![Prop::new_simple(K::Allocated), Prop::new_simple(K::InBound)]
