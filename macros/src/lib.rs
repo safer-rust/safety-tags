@@ -7,10 +7,8 @@
 //! Import `tag!` through `safety_tags::tag` in an annotated crate.
 //! Register the selected tool (`rapx` by default or `safety`) on nightly Rust.
 //!
-//! The body is a boolean combination of the primitive safety properties
-//! (`NonNull`, `Align`, `Allocated`, ...) and other compound properties.  The
-//! expression is *not* compiled as Rust — it is serialized into a string that
-//! the verifier expands at analysis time.
+//! Compound tags serialize expressions for the verifier. A concrete Rust
+//! parameter type selects a Rust predicate whose body is checked by rustc.
 
 use proc_macro::TokenStream;
 use quote::quote;
@@ -23,6 +21,11 @@ use quote::quote;
 /// An optional `-> bool` follows the parameter list. Trailing `Expr` parameters
 /// can have unsuffixed nonnegative integer defaults. Immutable `let` bindings
 /// before the final predicate expand in declaration order.
+///
+/// With one concrete Rust parameter and an explicit boolean return type,
+/// e.g. `tag!(Positive(value: usize) -> bool { value > 0 });`, the macro emits
+/// a private predicate function for RAPx to analyze. Declare it alongside
+/// the struct or in its inherent impl. The name must begin with a capital letter.
 #[proc_macro]
 pub fn tag(input: TokenStream) -> TokenStream {
     use syn::{Ident, Token, parse::ParseStream};
@@ -40,6 +43,11 @@ pub fn tag(input: TokenStream) -> TokenStream {
         Ok((tool, input.parse::<proc_macro2::TokenStream>()?))
     };
     let (tool, source) = syn::parse_macro_input!(input with parse);
+    match rust_tag::expand(&tool, &source) {
+        Ok(Some(item)) => return item.into(),
+        Ok(None) => {}
+        Err(error) => return error.into_compile_error().into(),
+    }
     let def_str = source.to_string();
     if let Err(error) = compound::declarations(source) {
         return error.into_compile_error().into();
@@ -53,6 +61,7 @@ pub fn tag(input: TokenStream) -> TokenStream {
 
 mod check_requests;
 mod compound;
+mod rust_tag;
 
 /// Generate typed host-facing operand views from marked property declarations.
 #[doc(hidden)]

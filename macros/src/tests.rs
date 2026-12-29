@@ -58,3 +58,38 @@ fn rejects_invalid_declarations() {
         assert_eq!(catalog(input).unwrap_err().to_string(), diagnostic);
     }
 }
+
+#[test]
+fn concrete_types_select_rust_predicates() {
+    let tool = syn::parse_quote!(safety);
+    let source = quote!(Acyclic(head: *mut Link) -> bool {
+        let mut visited = std::collections::HashSet::new();
+        let mut p = head;
+        while !p.is_null() {
+            if !visited.insert(p) { return false; }
+            p = unsafe { (*p).next };
+        }
+        true
+    });
+    let tokens = crate::rust_tag::expand(&tool, &source).unwrap().unwrap();
+    let item: syn::ItemFn = syn::parse2(tokens).unwrap();
+    assert_eq!(item.attrs[0].path().segments[0].ident, "safety");
+    assert_eq!(item.attrs[0].parse_args::<syn::Ident>().unwrap(), "Acyclic");
+    assert_eq!(item.block.stmts.len(), 4);
+
+    for legacy in [
+        quote!(NonEmpty(n: Expr) -> bool { n > 0 }),
+        quote!(Readable(p: Ptr) -> bool { NonNull(p) }),
+        quote!(Sized(T: Ty) -> bool { Size(T, 1) }),
+        quote!(Read(p) { NonNull(p) }),
+    ] {
+        assert!(crate::rust_tag::expand(&tool, &legacy).unwrap().is_none());
+    }
+    for invalid in [
+        quote!(small(n: usize) -> bool { n < 4 }),
+        quote!(SizeOf(n: usize) -> usize { n }),
+        quote!(Equal(a: usize, b: usize) -> bool { a == b }),
+    ] {
+        assert!(crate::rust_tag::expand(&tool, &invalid).is_err());
+    }
+}

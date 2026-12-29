@@ -781,6 +781,35 @@ with rustc and queries byte overlap only when the rule needs it.
   writable pointer and permission from every enclosing shared borrow.
   A definite denial overrides an unresolved scope.
 
+## Defining a Rust predicate for a struct invariant
+
+Use a concrete Rust type and an explicit boolean return type to give a
+project tag a Rust body. Declare the tag in the struct’s module or its
+inherent impl. RAPx reads the generated private function’s MIR.
+
+```rust
+#![feature(register_tool)]
+#![register_tool(rapx)]
+use safety_tags::tag;
+
+tag!(Positive(value: usize) -> bool { value > 0 });
+
+#[rapx::invariant(Positive(count))]
+struct Batch {
+    count: usize,
+}
+```
+
+The tag name starts with an uppercase letter. Use one scalar or raw pointer
+field by value, or use `&self` inside an inherent impl and apply the tag to
+`self`. Function type parameters are unsupported. The roles `Ptr`, `Ty`,
+`Expr`, and `Ident` select the compound grammar below.
+
+Rust bodies can contain local mutation and loops. RAPx can report `UNKNOWN`
+when it cannot resolve a memory access, model an operation, or finish a
+traversal within its verification budget. The predicate must be read-only
+with respect to the object being checked.
+
 ## Defining a compound predicate
 
 Both `define_compounds!` and `tag!` accept tag calls, inline comparisons and
