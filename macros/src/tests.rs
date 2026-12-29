@@ -88,8 +88,28 @@ fn concrete_types_select_rust_predicates() {
     for invalid in [
         quote!(small(n: usize) -> bool { n < 4 }),
         quote!(SizeOf(n: usize) -> usize { n }),
-        quote!(Equal(a: usize, b: usize) -> bool { a == b }),
+        quote!(Generic<T>(a: T) -> bool { true }),
     ] {
         assert!(crate::rust_tag::expand(&tool, &invalid).is_err());
     }
+}
+
+#[test]
+fn field_parameters_preserve_signature_and_body() {
+    let tool = syn::parse_quote!(rapx);
+    let source = quote!(Fits(i: usize, n: usize, enabled: bool) -> bool { !enabled || i < n });
+    let generated = crate::rust_tag::expand(&tool, &source).unwrap().unwrap();
+    let item = syn::parse2::<syn::ItemFn>(generated).unwrap();
+    let expected: syn::ItemFn = syn::parse_quote!(fn #source);
+    assert_eq!(item.sig.inputs, expected.sig.inputs);
+    assert_eq!(item.block, expected.block);
+}
+
+#[test]
+fn receiver_and_fields_are_separate_forms() {
+    let tool = syn::parse_quote!(rapx);
+    let mixed = quote!(Mixed(&self, n: usize) -> bool { n > 0 });
+    assert!(crate::rust_tag::expand(&tool, &mixed).is_err());
+    let compound = quote!(Fits(p: Ptr, n: Expr) -> bool { true });
+    assert!(crate::rust_tag::expand(&tool, &compound).unwrap().is_none());
 }

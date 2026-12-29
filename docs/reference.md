@@ -792,17 +792,19 @@ inherent impl. RAPx reads the generated private function’s MIR.
 #![register_tool(rapx)]
 use safety_tags::tag;
 
-tag!(Positive(value: usize) -> bool { value > 0 });
+tag!(Fits(count: usize, capacity: usize) -> bool { count <= capacity });
 
-#[rapx::invariant(Positive(count))]
+#[rapx::invariant(Fits(count, capacity))]
 struct Batch {
     count: usize,
+    capacity: usize,
 }
 ```
 
-The tag name starts with an uppercase letter. Use one scalar or raw pointer
-field by value, or use `&self` inside an inherent impl and apply the tag to
-`self`. Function type parameters are unsupported. The roles `Ptr`, `Ty`,
+The tag name starts with an uppercase letter. Pass one or more scalar or raw
+pointer fields by value in parameter order. Alternatively, use `&self` alone
+inside an inherent impl and apply the tag to `self`. Function type parameters
+are unsupported. The roles `Ptr`, `Ty`,
 `Expr`, and `Ident` select the compound grammar below.
 
 Rust bodies can contain local mutation and loops. RAPx can report `UNKNOWN`

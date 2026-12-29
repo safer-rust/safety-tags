@@ -31,10 +31,16 @@ pub(super) fn expand(tool: &Ident, source: &TokenStream) -> syn::Result<Option<T
             "a Rust tag must start with an uppercase letter",
         ));
     }
-    if sig.inputs.len() != 1 || !sig.generics.params.is_empty() {
+    if sig.inputs.len() > 1 && sig.receiver().is_some() {
         return Err(syn::Error::new_spanned(
             sig,
-            "expected one argument and no function type parameters",
+            "use either &self alone or a list of field parameters",
+        ));
+    }
+    if !sig.generics.params.is_empty() {
+        return Err(syn::Error::new_spanned(
+            sig,
+            "Rust tags cannot declare function type parameters",
         ));
     }
     if !matches!(&sig.output, ReturnType::Type(_, ty) if matches!(&**ty, Type::Path(path) if path.path.is_ident("bool")))

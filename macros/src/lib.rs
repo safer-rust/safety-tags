@@ -22,7 +22,7 @@ use quote::quote;
 /// can have unsuffixed nonnegative integer defaults. Immutable `let` bindings
 /// before the final predicate expand in declaration order.
 ///
-/// With one concrete Rust parameter and an explicit boolean return type,
+/// With concrete Rust parameters and an explicit boolean return type,
 /// e.g. `tag!(Positive(value: usize) -> bool { value > 0 });`, the macro emits
 /// a private predicate function for RAPx to analyze. Declare it alongside
 /// the struct or in its inherent impl. The name must begin with a capital letter.
