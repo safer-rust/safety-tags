@@ -845,16 +845,27 @@ tags, so only operations supported by the contract language are available.
 ### Built-in tags
 
 Add a declaration to `define_compounds!` in
-[src/spec/compound.rs](../src/spec/compound.rs). For example, `ValidPtr(src, T)`
-expands to `NonNull(src) && (Size(T, 0) || Deref(src, T, 1))`.
-With `ValidPtr(src)`, the omitted type leaves a gap before the count.
-Expansion keeps the shorter form `NonNull(src) && Deref(src)`.
+[src/spec/compound.rs](../src/spec/compound.rs).
 
 ```rust,ignore
 ValidPtr(p: Ptr, T: Ty?, n: Expr = 1) -> bool {
     NonNull(p) && (Size(T, 0) || Deref(p, T, n))
 }
 ```
+
+For `src: *const T` or `src: *mut T`, the [contract binder](../src/bind.rs)
+infers the pointee type before compound expansion. The element count defaults
+to `1`. If the binder cannot infer the type, supply it explicitly.
+
+The following forms are equivalent when `T` is the pointee type of `src`.
+
+- `ValidPtr(src)`
+- `ValidPtr(src, T)`
+- `ValidPtr(src, T, 1)`
+
+All three expand to `NonNull(src) && (Size(T, 0) || Deref(src, T, 1))`.
+For a zero-sized type (ZST), the `Size(T, 0)` branch satisfies the
+disjunction. The pointer must still be non-null.
 
 The macro builds the boolean tree and records positional parameter references
 at compile time. The registry loads those definitions directly. Expressions
@@ -868,6 +879,11 @@ generated source text for tooling.
 [`CompoundSpec`](../src/syntax/compound.rs) wraps a `Declaration<String>`.
 Read parameters through `spec.params`. The `display(role, expr)` callback
 formats each supplied operand for `property.contract_call(names)`.
+
+[`CompoundSpec::expand`](../src/bind/expand.rs) does not infer pointee types.
+If you call it directly, resolve omitted types before expansion. Passing only
+`src` to the `ValidPtr` expander skips the `Size(T, 0)` branch and yields
+`NonNull(src) && Deref(src)`.
 
 ### Crate-local predicates
 
