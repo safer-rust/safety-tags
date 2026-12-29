@@ -100,8 +100,20 @@ pub enum LoopTerm {
 
 impl syn::parse::Parse for LoopTerm {
     fn parse(input: syn::parse::ParseStream<'_>) -> syn::Result<Self> {
-        let expr: Expr = input.parse()?;
+        let mut expr: Expr = input.parse()?;
         if !input.peek(Token![@]) {
+            // Init also accepts local array targets. Leave selection of
+            // the element type to the host's init_target implementation.
+            if let Expr::Call(call) = &mut expr
+                && identifier(&call.func).as_deref() == Ok("Init")
+            {
+                if call.args.len() == 1 {
+                    call.args.push(syn::parse_quote!(_));
+                }
+                if call.args.len() == 2 {
+                    call.args.push(syn::parse_quote!(1));
+                }
+            }
             crate::syntax::reject_bare_operation(&expr)?;
             return Ok(Self::Predicate(expr));
         }
@@ -218,7 +230,10 @@ pub fn predicate(term: &Expr, site: LoopAnnotationKind) -> Result<Predicate<'_>,
             && (kind != K::NonOverlap || args.len() == 4) =>
         {
             let (target, other, pointee, count) = match (kind, args) {
-                (K::Align | K::Typed, [target, ty]) => (*target, None, Some(*ty), None),
+                (K::Align | K::Typed | K::Allocated, [target]) => (*target, None, None, None),
+                (K::Align | K::Typed | K::Allocated, [target, ty]) => {
+                    (*target, None, Some(*ty), None)
+                }
                 (K::Allocated, [target, ty, count]) => (*target, None, Some(*ty), Some(*count)),
                 (K::Owning | K::Alias, [target]) => (*target, None, None, None),
                 (K::NonOverlap, [first, second, ty, count]) => {

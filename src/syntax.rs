@@ -346,7 +346,7 @@ fn parse_property_arg(input: ParseStream<'_>) -> SynResult<Expr> {
     // silently leaves the rest of the group unparsed, which then surfaces as a
     // spurious `unexpected token, expected `)`` error.  Parse them directly as
     // expressions instead.
-    if input.peek(syn::token::Paren) {
+    if input.peek(syn::token::Paren) || input.peek(Token![_]) {
         return input.parse::<Expr>();
     }
 

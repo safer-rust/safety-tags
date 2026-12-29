@@ -50,3 +50,13 @@ Run the workspace tests with `cargo +stable test --workspace --locked`.
 - [Standard library contract files](contracts/)
 - [Tag definitions and verification rules](docs/reference.md)
 - [Integrating another verifier](docs/reference.md#using-the-rules-in-another-verifier)
+
+## Inferring pointer types
+
+A verifier using `bind::Signature::call` can infer the pointee type for
+`Align`, `Allocated`, `InBound`, `Init`, `Typed`, `Deref`, `ValidPtr`, `Ptr2Ref`, `Ptr2RefUninit` and `Drop`.
+For a parameter `p: *const u32`, `Align(p)` means `Align(p, u32)`.
+Use `Allocated(p, _, n)` to supply a count while inferring the element type.
+An explicit type takes precedence, so `Align(p, u64)` requests the alignment
+of `u64`. If the host cannot determine the pointee, binding fails.
+The two-argument slice form `InBound(slice, index)` retains its usual meaning.

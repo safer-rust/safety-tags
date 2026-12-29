@@ -135,11 +135,22 @@ pub trait BindLoop<T: Copy + Eq, D: Copy + Eq> {
                 if let Some(other) = other {
                     args.push(Value(Place(self.pointer(other, &tag)?.0)));
                 }
-                if let Some(ty) = pointee {
-                    args.push(Ty(self.pointee(ty, actual, &tag)?));
+                match pointee {
+                    None | Some(Expr::Infer(_))
+                        if matches!(kind, K::Align | K::Typed | K::Allocated) =>
+                    {
+                        args.push(Ty(actual))
+                    }
+                    Some(ty) => args.push(Ty(self.pointee(ty, actual, &tag)?)),
+                    None => {}
                 }
                 if let Some(n) = count {
                     args.push(Value(self.integer(n)?));
+                } else if kind == K::Allocated {
+                    let n = crate::spec::find_spec(&tag)
+                        .and_then(|s| s.default_for("n"))
+                        .ok_or("missing allocation count")?;
+                    args.push(Value(ContractExpr::Const(n.into())));
                 }
                 Ok(Property::new_atom(kind, args))
             }

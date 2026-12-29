@@ -289,7 +289,36 @@ pub trait Signature<T: Copy + Eq, D: Copy + Eq, R: Copy + Eq>: Numbers<T, D> {
     fn slice_index(&self, slice: &Expr, index: &Expr) -> Option<PropertyArg<T, D, R>>;
     fn compound(&self, name: &str, exprs: &[Expr]) -> Option<Vec<Property<T, D, R>>>;
 
+    /// Omit the type for a single pointee, or use `_` before a count.
+    /// Keep the target expression through compound expansion so every leaf
+    /// (including Size in ValidPtr) uses the same host-resolved type.
     fn call(&self, name: &str, exprs: &[Expr]) -> Result<Vec<Property<T, D, R>>, String> {
+        if let [target, tail @ ..] = exprs
+            && matches!(
+                name,
+                "Align"
+                    | "Allocated"
+                    | "InBound"
+                    | "Init"
+                    | "Typed"
+                    | "ValidPtr"
+                    | "Deref"
+                    | "Ptr2Ref"
+                    | "Ptr2RefUninit"
+                    | "Drop"
+            )
+            && matches!(tail.first(), None | Some(Expr::Infer(_)))
+        {
+            if self.pointee(target).is_none() {
+                return Err(format!(
+                    "Cannot infer the pointee type for {name}({}), specify the type explicitly",
+                    crate::compound::render_expr_src(target)
+                ));
+            }
+            let mut args = vec![target.clone(), syn::parse_quote!(pointee(#target))];
+            args.extend(tail.iter().skip(1).cloned());
+            return self.call(name, &args);
+        }
         if let Some(props) = self.compound(name, exprs) {
             return Ok(props);
         }
@@ -348,8 +377,22 @@ pub trait Signature<T: Copy + Eq, D: Copy + Eq, R: Copy + Eq>: Numbers<T, D> {
             spec,
             exprs,
             self,
-            |expr, role| self.accepts(spec, expr, role),
-            |role, expr| self.argument(spec, role, expr),
+            |expr, role| {
+                if projection_arg(expr, "pointee").is_some() {
+                    role == spec::ArgKind::Ty
+                } else {
+                    self.accepts(spec, expr, role)
+                }
+            },
+            |role, expr| {
+                if role == spec::ArgKind::Ty
+                    && let Some(target) = projection_arg(expr, "pointee")
+                {
+                    self.pointee(target).map(PropertyArg::Ty)
+                } else {
+                    self.argument(spec, role, expr)
+                }
+            },
             |slice, index| self.slice_index(slice, index),
         )
         .map_err(|err| {

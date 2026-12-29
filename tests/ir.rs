@@ -266,7 +266,8 @@ fn loop_pointer_invariants_check_the_argument_count() {
             ..
         })
     ));
-    assert!(loops::predicate(&parse_quote!(Allocated(p)), LoopAnnotationKind::Invariant).is_err());
+    assert!(loops::predicate(&parse_quote!(Allocated(p)), LoopAnnotationKind::Invariant).is_ok());
+    assert!(loops::predicate(&parse_quote!(Allocated()), LoopAnnotationKind::Invariant).is_err());
 }
 
 #[test]
@@ -768,4 +769,96 @@ fn option_requires_another_alternative() {
     );
     assert!(json(r#"{"any":[{"tag":"Init"},{"tag":"Size"}],"kind":"option"}"#).is_err());
     assert!(Prop::new_simple(K::Init).apply_kind(Some("typo")).is_err());
+}
+
+impl bind::Signature<&'static str, (), ()> for Scope {
+    fn accepts(&self, _: &spec::PropertySpec, expr: &Expr, role: spec::ArgKind) -> bool {
+        matches!(expr, Expr::Path(p) if p.path.is_ident("T")) == (role == spec::ArgKind::Ty)
+    }
+    fn argument(
+        &self,
+        _: &spec::PropertySpec,
+        role: spec::ArgKind,
+        expr: &Expr,
+    ) -> Option<A<&'static str, (), ()>> {
+        match role {
+            spec::ArgKind::Target => Some(self.target(expr)),
+            spec::ArgKind::Ty if matches!(expr, Expr::Path(p) if p.path.is_ident("Node")) => {
+                Some(A::Ty("node"))
+            }
+            spec::ArgKind::Ty => Some(A::Ty("explicit")),
+            spec::ArgKind::Expr => self.number(expr).map(A::Expr),
+            _ => None,
+        }
+    }
+    fn target(&self, expr: &Expr) -> A<&'static str, (), ()> {
+        A::Expr(self.place(expr).unwrap())
+    }
+    fn pointee(&self, expr: &Expr) -> Option<&'static str> {
+        self.place(expr).map(|_| "node")
+    }
+    fn slice_index(&self, _: &Expr, _: &Expr) -> Option<A<&'static str, (), ()>> {
+        None
+    }
+    fn compound(&self, name: &str, args: &[Expr]) -> Option<Vec<Prop>> {
+        Registry::builtins()
+            .lookup(name)?
+            .expand(
+                args,
+                |tag, args| self.call(tag, args).unwrap(),
+                |msg| panic!("{msg}"),
+                |_, _| String::new(),
+            )
+            .ok()
+    }
+}
+
+#[test]
+fn pointer_tags_infer_before_overload_selection_and_expansion() {
+    use bind::Signature;
+    for tag in ["Align", "Allocated", "InBound", "Typed", "Init"] {
+        let fact = Scope.call(tag, &[parse_quote!(Arg_0)]).unwrap();
+        assert_eq!(fact[0].try_type_arg_at(1), Some("node"));
+        let explicit = Scope
+            .call(tag, &[parse_quote!(Arg_0), parse_quote!(T)])
+            .unwrap();
+        assert_eq!(explicit[0].try_type_arg_at(1), Some("explicit"));
+    }
+    let attr = safety_tags::syntax::parse_contract_attr(
+        "#[rapx::requires(ValidPtr(Arg_0, _, 3))]",
+        "requires",
+    )
+    .unwrap()
+    .unwrap();
+    let facts = Scope.call(&attr.tag, &attr.args).unwrap();
+    assert!(facts.iter().any(|p| p.contains_kind(K::Size)));
+    let mut checked = false;
+    for fact in &facts {
+        fact.visit_atoms(&mut |atom| {
+            if atom.kind == K::Allocated {
+                assert_eq!(&atom.args[1..], &[A::Ty("node"), A::Expr(E::Const(3))]);
+                checked = true;
+            }
+        });
+    }
+    assert!(checked);
+    assert!(Scope.call("Align", &[parse_quote!(bad)]).is_err());
+}
+
+#[test]
+fn reference_and_drop_shorthand_preserves_every_obligation() {
+    use bind::Signature;
+    for tag in ["Ptr2Ref", "Ptr2RefUninit", "Drop"] {
+        let inferred = Scope.call(tag, &[parse_quote!(Arg_0)]).unwrap();
+        let explicit = Scope
+            .call(tag, &[parse_quote!(Arg_0), parse_quote!(Node)])
+            .unwrap();
+        assert_eq!(inferred, explicit, "{tag}");
+        let has = |kind| inferred.iter().any(|p| p.contains_kind(kind));
+        assert!(has(K::Alias) && has(K::Size) && has(K::Allocated));
+        assert_eq!(has(K::Align), tag != "Drop");
+        assert_eq!(has(K::Init), tag == "Ptr2Ref");
+        assert_eq!(has(K::Typed), tag == "Ptr2RefUninit");
+        assert!(Scope.call(tag, &[parse_quote!(bad)]).is_err());
+    }
 }
