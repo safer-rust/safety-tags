@@ -1,11 +1,13 @@
 use crate::formula::Logic;
 
-/// Internal write obligation synthesized from MIR, including shared borrows.
-pub struct WriteAccess;
+/// Check the restrictions inherited from the pointer's origin and shared borrows.
+/// This check does not establish pointer validity, ownership or exclusivity.
+pub struct Writable;
 
-impl WriteAccess {
+impl Writable {
     /// Zero-byte writes are vacuous. A read-only pointer forbids other writes.
-    /// Each enclosing shared borrow must allow the write.
+    /// Each enclosing shared borrow must allow the write. If the caller supplies
+    /// no restrictions, this check succeeds even when the origin is unknown.
     pub fn check(
         empty: bool,
         read_only: bool,

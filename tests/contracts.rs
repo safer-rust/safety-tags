@@ -52,8 +52,23 @@ fn property_tags_round_trip() {
         find_spec("TobeSpecified").unwrap().kind,
         PropertyKind::Unknown
     );
+    assert!(find_spec("Writable").is_none());
     assert!(find_spec("WriteAccess").is_none());
     assert!(tag_name_for_kind(PropertyKind::WriteAccess).is_none());
+}
+
+#[test]
+fn writable_checks_recorded_restrictions() {
+    use safety_tags::spec::Writable;
+
+    assert_eq!(Writable::check(true, true, [Some(false)]), Some(true));
+    assert_eq!(Writable::check(false, true, []), Some(false));
+    assert_eq!(Writable::check(false, false, []), Some(true));
+    assert_eq!(Writable::check(false, false, [Some(true), None]), None);
+    assert_eq!(
+        Writable::check(false, false, [None, Some(false)]),
+        Some(false)
+    );
 }
 
 #[test]

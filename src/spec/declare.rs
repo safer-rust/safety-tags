@@ -55,7 +55,7 @@ macro_rules! define_properties {
             LoopEntryRangeEq,
             /// Disjointness of the initialized prefix of a reference array.
             NonOverlapPrefix,
-            /// Write access synthesized from MIR and call effects.
+            /// Internal kind for the `Writable` hazard, synthesized from MIR and call effects.
             WriteAccess,
         }
 

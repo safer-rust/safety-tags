@@ -73,7 +73,9 @@ pub use typed::{
 pub use uni_internal_mut::UniInternalMutEvidence;
 pub use valid_num::ComparisonOperands;
 pub use valid_transmute::ValidTransmuteEvidence;
-pub use write_access::WriteAccess;
+pub use write_access::Writable;
+/// Compatibility name for the original internal write check.
+pub use write_access::Writable as WriteAccess;
 
 // Keep declarations in alphabetical order by Rust identifier.
 define_properties! {

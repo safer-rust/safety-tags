@@ -29,6 +29,8 @@ impl<T: Copy, D: Copy, R: Copy> Property<T, D, R> {
             (PropertyKind::IndicesInBound, [array, length, prefix]) => {
                 format!("{kind:?}({array}[..{prefix}], {length})")
             }
+            (PropertyKind::WriteAccess, []) => "Writable".into(),
+            (PropertyKind::WriteAccess, _) => format!("Writable({})", args.join(", ")),
             (_, []) => format!("{kind:?}"),
             _ => format!("{kind:?}({})", args.join(", ")),
         }

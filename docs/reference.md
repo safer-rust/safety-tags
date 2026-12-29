@@ -777,9 +777,13 @@ with rustc and queries byte overlap only when the rule needs it.
 - `NonVolatile::check_nothing()` always returns `true`. RAPx uses this
   placeholder until it can track volatile accesses. A passing result for
   this property represents an assumption.
-- RAPx synthesizes `WriteAccess` internally. A nonempty write requires a
-  writable pointer and permission from every enclosing shared borrow.
-  A definite denial overrides an unresolved scope.
+- RAPx synthesizes the `Writable` hazard for writes and mutable views.
+  The IR retains `PropertyKind::WriteAccess` for compatibility. Zero-byte
+  writes pass. Other writes fail if the pointer is read-only or any recorded
+  shared borrow forbids the range. An unresolved scope yields an unknown
+  result unless another scope forbids the write. With no recorded restrictions,
+  the check passes even if the origin is unknown. `Alias` checks live conflicts
+  separately.
 
 ## Defining a Rust predicate for a struct invariant
 
