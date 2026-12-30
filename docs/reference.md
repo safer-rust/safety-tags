@@ -96,14 +96,14 @@ allocation bounds use the `ValidNum` binder.
 
 | Tag | Inline predicate |
 | --- | --- |
-| `Null(p)` | `addr(p) == 0` |
-| `NonNull(p)` | `addr(p) != 0` |
-| `Align(p, T)` | `addr(p) % align_of(T) == 0` |
+| `Null(p)` | `p.addr() == 0` |
+| `NonNull(p)` | `p.addr() != 0` |
+| `Align(p, T)` | `p.addr() % align_of(T) == 0` |
 | `Size(T, n)` | `size_of(T) == n` |
 | `ValidNum(n <= len)` | `n <= len` |
 
 Tags and inline comparisons can also be mixed in a disjunction, for example
-`#[rapx::requires::any(addr(p) == 0, Align(p, u32))]`. An unconstrained
+`#[rapx::requires::any(p.addr() == 0, Align(p, u32))]`. An unconstrained
 pointer alone does not prove `Null(p)`. The address must equal zero on
 every path reaching the check.
 
@@ -836,7 +836,7 @@ with respect to the object being checked.
 
 Both `define_compounds!` and `tag!` accept tag calls, inline comparisons and
 nested `&&` and `||` expressions. For example, the predicate catalog maps
-`addr(p) != 0` to `NonNull(p)` and `addr(p) % align_of(T) == 0` to `Align(p, T)`.
+`p.addr() != 0` to `NonNull(p)` and `p.addr() % align_of(T) == 0` to `Align(p, T)`.
 Parameter roles are optional. When specified, use `Ptr`, `Ty`, `Expr` or `Ident`.
 Within one block, tag names must be unique and required parameters must
 precede optional ones. The return type is always boolean. You may omit
@@ -915,7 +915,7 @@ name in contracts remains `Readable` in either case.
 use safety_tags::tag;
 
 tag!(Readable(p: Ptr, T: Ty, n: Expr = 1) -> bool {
-    let a = addr(p);
+    let a = p.addr();
     a != 0 && a % align_of(T) == 0 && Allocated(p, T, n) && Init(p, T, n)
 });
 ```
@@ -931,7 +931,7 @@ allocation metadata directly.
 ```rust,ignore
 tag!(Covered(p: Ptr, T: Ty, n: Expr = 1) -> bool {
     let a = allocation(p);
-    alive(a) && base(a) <= addr(p) && addr(p) + size_of(T) * n <= end(a)
+    alive(a) && base(a) <= p.addr() && p.addr() + size_of(T) * n <= end(a)
 });
 ```
 

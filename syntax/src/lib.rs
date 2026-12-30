@@ -324,14 +324,33 @@ pub enum MemoryOp {
     End,
 }
 
+// Accept the original free-function spelling for existing contracts.
+fn address_operand(expr: &Expr) -> syn::Result<Option<(&Ident, &Expr)>> {
+    match unparen(expr) {
+        Expr::MethodCall(m) if m.method == "addr" => {
+            if !m.args.is_empty() || m.turbofish.is_some() {
+                return Err(syn::Error::new_spanned(m, "expected p.addr()"));
+            }
+            Ok(Some((&m.method, &m.receiver)))
+        }
+        _ => match call(expr) {
+            Some((name, c)) if name == "addr" && c.args.len() == 1 => Ok(Some((name, &c.args[0]))),
+            Some((name, _)) if name == "addr" => {
+                Err(syn::Error::new(name.span(), "expected p.addr()"))
+            }
+            _ => Ok(None),
+        },
+    }
+}
+
 impl MemoryOp {
     pub fn parse(expr: &Expr) -> Option<(Self, &Expr)> {
+        if let Some((_, ptr)) = address_operand(expr).ok()? {
+            return Some((Self::Addr, ptr));
+        }
         let (name, outer) = call(expr)?;
         if outer.args.len() != 1 {
             return None;
-        }
-        if name == "addr" {
-            return Some((Self::Addr, &outer.args[0]));
         }
         let (allocation, inner) = call(&outer.args[0])?;
         if allocation != "allocation" || inner.args.len() != 1 {
@@ -357,12 +376,12 @@ pub fn reject_bare_operation(expr: &Expr) -> syn::Result<()> {
     if let Expr::MethodCall(method) = unparen(expr)
         && matches!(
             method.method.to_string().as_str(),
-            "unwrap_if_some" | "unwrap_if_ok"
+            "unwrap_if_some" | "unwrap_if_ok" | "addr"
         )
     {
         return Err(syn::Error::new(
             method.method.span(),
-            "expected a predicate, found a variant projection",
+            "expected a predicate, found a value operation",
         ));
     }
     if let Some((name, _)) = call(expr)
@@ -444,7 +463,7 @@ pub fn inline_comparison(expr: &Expr) -> syn::Result<Option<(Head, Vec<Expr>)>> 
         }
         left => (left, None),
     };
-    let Some((name, addr)) = call(address).filter(|(name, _)| *name == "addr") else {
+    let Some((name, ptr)) = address_operand(address)? else {
         if memory_args(&binary.left).is_some() || memory_args(&binary.right).is_some() {
             return Err(syn::Error::new_spanned(
                 expr,
@@ -454,7 +473,6 @@ pub fn inline_comparison(expr: &Expr) -> syn::Result<Option<(Head, Vec<Expr>)>> 
         return Ok(property("ValidNum", vec![expr.clone()]));
     };
     if alignment.is_none()
-        && addr.args.len() == 1
         && (matches!(
             binary.op,
             syn::BinOp::Lt(_) | syn::BinOp::Le(_) | syn::BinOp::Gt(_) | syn::BinOp::Ge(_)
@@ -475,11 +493,16 @@ pub fn inline_comparison(expr: &Expr) -> syn::Result<Option<(Head, Vec<Expr>)>> 
         syn::BinOp::Ne(_) => false,
         _ => return Err(unsupported()),
     };
-    if addr.args.len() != 1 {
-        return Err(unsupported());
-    }
-    let mut args = vec![addr.args[0].clone()];
+    let mut args = vec![ptr.clone()];
     if let Some(rhs) = alignment {
+        // A runtime alignment is a numeric expression, not a type argument.
+        if let Expr::MethodCall(m) = unparen(rhs)
+            && m.method == "align"
+            && m.args.is_empty()
+            && m.turbofish.is_none()
+        {
+            return Ok(property("ValidNum", vec![expr.clone()]));
+        }
         let (_, align) = call(rhs)
             .filter(|(id, a)| *id == "align_of" && a.args.len() == 1)
             .ok_or_else(unsupported)?;

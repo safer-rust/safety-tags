@@ -109,6 +109,9 @@ fn tail(block: &syn::Block) -> Option<&Expr> {
 /// Classify one node, leaving recursive binding to the caller.
 pub fn term(expr: &Expr) -> Option<Term<'_>> {
     let expr = unparen(expr);
+    if let Some((op, ptr)) = MemoryOp::parse(expr) {
+        return Some(Term::Memory(op, ptr));
+    }
     Some(match expr {
         Expr::Lit(syn::ExprLit {
             lit: Lit::Int(n), ..
@@ -127,6 +130,7 @@ pub fn term(expr: &Expr) -> Option<Term<'_>> {
             Term::Limit(&path.path.segments[0].ident, name)
         }
         Expr::Return(r) if r.expr.is_none() => Term::Place(expr),
+        Expr::MethodCall(m) if m.method == "addr" => return None,
         Expr::Field(_) | Expr::MethodCall(_) => Term::Place(expr),
         Expr::Binary(b) => Term::Binary(BinOp::from_binary(&b.op)?, &b.left, &b.right),
         Expr::Unary(u) => Term::Unary(
@@ -149,9 +153,6 @@ pub fn term(expr: &Expr) -> Option<Term<'_>> {
 }
 
 fn call_term<'a>(expr: &'a Expr, call: &'a syn::ExprCall) -> Option<Term<'a>> {
-    if let Some((op, ptr)) = MemoryOp::parse(expr) {
-        return Some(Term::Memory(op, ptr));
-    }
     let Expr::Path(p) = call.func.as_ref() else {
         return None;
     };

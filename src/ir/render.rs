@@ -170,7 +170,7 @@ impl<T: Display, D> ContractExpr<T, D> {
                 use crate::expression::MemoryOp::*;
                 let p = show(ptr);
                 match op {
-                    Addr => format!("addr({p})"),
+                    Addr => format!("{p}.addr()"),
                     Alive => format!("alive(allocation({p}))"),
                     Base => format!("base(allocation({p}))"),
                     Size => format!("size(allocation({p}))"),

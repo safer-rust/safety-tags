@@ -126,7 +126,7 @@
       "allocate": {
         "ensures": [
           { "tag": "NonNull", "args": ["return.unwrap_if_ok()"] },
-          { "tag": "ValidNum", "args": ["addr(return.unwrap_if_ok()) % layout.align() == 0"] },
+          { "tag": "ValidNum", "args": ["return.unwrap_if_ok().addr() % layout.align() == 0"] },
           { "tag": "ValidNum", "args": ["return.unwrap_if_ok().len() >= layout.size()"] },
           {
             "any": [

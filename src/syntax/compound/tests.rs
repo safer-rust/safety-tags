@@ -5,7 +5,7 @@ fn both_paths_resolve_inline_predicates_and_optional_arguments() {
     mod sample {
         safety_tags_macros::define_compounds! {
             Readable(p: Ptr, T: Ty?, n: Expr = 1) -> bool {
-                let a = addr(p);
+                let a = p.addr();
                 let aligned = a % align_of(T) == 0;
                 a != 0 && (size_of(T) == 0 || aligned) && Init(p, T, n)
             }

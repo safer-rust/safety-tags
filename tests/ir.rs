@@ -66,7 +66,7 @@ fn allocator_only_requires_storage_for_nonempty_successes() {
     assert_eq!(properties[0].kind(), Some(K::NonNull));
     assert_eq!(
         method.ensures[1].args,
-        ["addr(return.unwrap_if_ok()) % layout.align() == 0"]
+        ["return.unwrap_if_ok().addr() % layout.align() == 0"]
     );
     assert_eq!(
         method.ensures[2].args,

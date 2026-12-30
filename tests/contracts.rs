@@ -356,7 +356,7 @@ fn operations_are_operands_and_only_comparisons_are_predicates() {
     );
     for op in [
         "mem(x)",
-        "addr(p)",
+        "p.addr()",
         "allocation(p)",
         "base(allocation(p))",
         "size(allocation(p))",
@@ -395,11 +395,16 @@ fn operations_are_operands_and_only_comparisons_are_predicates() {
 fn inline_comparisons_reuse_tag_definitions() {
     for (inline, explicit) in [
         ("addr(p) != 0", "NonNull(p)"),
-        ("addr(p) == 0", "Null(p)"),
+        (
+            "p.addr() % layout.align() == 0",
+            "ValidNum(p.addr() % layout.align() == 0)",
+        ),
+        ("p.addr() != 0", "NonNull(p)"),
+        ("p.addr() == 0", "Null(p)"),
         ("size_of(T) == n", "Size(T, n)"),
-        ("addr(p) % align_of(T) == 0", "Align(p, T)"),
+        ("p.addr() % align_of(T) == 0", "Align(p, T)"),
         ("n <= 42", "ValidNum(n <= 42)"),
-        ("addr(mem(slot)) != 0", "NonNull(mem(slot))"),
+        ("mem(slot).addr() != 0", "NonNull(mem(slot))"),
     ] {
         let parse = |s: &str| {
             parse_rapx_attr(&format!("#[rapx::requires({s})]"), "requires")
@@ -411,7 +416,7 @@ fn inline_comparisons_reuse_tag_definitions() {
         assert_eq!(a.args, b.args);
     }
     let p = parse_rapx_attr(
-        "#[rapx::ensures(addr(return) != 0 if addr(p) != 0)]",
+        "#[rapx::ensures(return.addr() != 0 if p.addr() != 0)]",
         "ensures",
     )
     .unwrap()
@@ -419,9 +424,11 @@ fn inline_comparisons_reuse_tag_definitions() {
     assert_eq!(p.tag, "NonNull");
     assert!(matches!(p.condition, Some(Condition::Entry(e)) if e.tag == "NonNull"));
     for invalid in [
-        "addr(p) % size_of(T) == 0",
-        "addr(p) != 1",
+        "p.addr() % size_of(T) == 0",
+        "p.addr() != 1",
         "addr(p, q) != 0",
+        "p.addr(q) != 0",
+        "p.addr::<T>() == 0",
     ] {
         assert!(parse_rapx_attr(&format!("#[rapx::requires({invalid})]"), "requires").is_err());
     }
@@ -431,7 +438,7 @@ fn inline_comparisons_reuse_tag_definitions() {
 fn disjunction_operands_accept_tags_and_inline_comparisons() {
     use safety_tags::syntax::predicate_parts;
     for (expr, tag) in [
-        (syn::parse_quote!(addr(p) == 0), "Null"),
+        (syn::parse_quote!(p.addr() == 0), "Null"),
         (syn::parse_quote!(NonNull(p)), "NonNull"),
         (syn::parse_quote!(size_of(u32) == 4), "Size"),
         (syn::parse_quote!(n <= 10), "ValidNum"),
