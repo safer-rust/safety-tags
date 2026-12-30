@@ -42,6 +42,50 @@ fn send_keeps_no_raw_ptr_without_a_tamed_field() {
 }
 
 #[test]
+fn allocator_only_requires_storage_for_nonempty_successes() {
+    let path = "core::alloc::Allocator::allocate";
+    assert!(json::requirements(path).unwrap().is_empty());
+    let method = json::get_std_trait_method(path).unwrap();
+    let mut properties = Vec::new();
+    for entry in &method.ensures {
+        properties.extend(
+            entry
+                .bind(|leaf| {
+                    let args = leaf.parse_args(None).unwrap();
+                    assert!(
+                        args.contains(&parse_quote!(return.unwrap_if_ok()))
+                            || leaf.tag == "ValidNum"
+                    );
+                    Ok(vec![Prop::new_simple(
+                        spec::find_spec(&leaf.tag).unwrap().kind,
+                    )])
+                })
+                .unwrap(),
+        );
+    }
+    assert_eq!(properties[0].kind(), Some(K::NonNull));
+    assert_eq!(
+        method.ensures[1].args,
+        ["addr(return.unwrap_if_ok()) % layout.align() == 0"]
+    );
+    assert_eq!(
+        method.ensures[2].args,
+        ["return.unwrap_if_ok().len() >= layout.size()"]
+    );
+    let [empty, storage] = properties[3].disjuncts() else {
+        panic!("expected two alternatives")
+    };
+    assert_eq!(empty.kind(), Some(K::ValidNum));
+    let json::AnyItem::Single(zero) = &method.ensures[3].any.as_ref().unwrap()[0] else {
+        unreachable!()
+    };
+    assert_eq!(zero.args, ["return.unwrap_if_ok().len() == 0"]);
+    for kind in [K::Allocated, K::InBound, K::Owning] {
+        assert!(storage.contains_kind(kind));
+    }
+}
+
+#[test]
 fn unavailable_leaf_removes_its_whole_alternative_but_errors_propagate() {
     let entry: JsonProperty =
         serde_json::from_str(r#"{"any":[[{"tag":"NonNull"},{"tag":"Owning"}],{"tag":"Align"}]}"#)

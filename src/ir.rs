@@ -32,7 +32,7 @@ pub enum SliceOffsetIndex {
 }
 
 /// A step into a place, from the base down to the value a contract talks
-/// about (written as `x.field`, `mem(x)`, `unwrap_if_some(x)`, or `iter(x)` in the DSL).
+/// about (written as `x.field`, `mem(x)`, `x.unwrap_if_some()`, `x.unwrap_if_ok()`, or `iter(x)` in the DSL).
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub enum ContractProjection {
     /// Select a struct/tuple field by index; its type is derived when needed.

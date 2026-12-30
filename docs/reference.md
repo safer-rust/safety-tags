@@ -75,7 +75,19 @@ root. [The IR tests](../tests/ir.rs) use simple handles and need no rustc intern
 A tag such as `NonNull(p)` is a predicate and can stand alone in a contract.
 Value operations use lowercase names. A read such as `mem(slot)` must appear
 inside a predicate, for example `NonNull(mem(slot))`. Other projections
-include `unwrap_if_some(x)` and `iter(xs)`. The compound tag `Deref(p, T)`
+include `iter(xs)`, `x.unwrap_if_some()` for `Option`, and `x.unwrap_if_ok()`
+for `Result`. These last two operations select the value in `Some` or `Ok`.
+For example, `NonNull(return.unwrap_if_ok())` requires a non-null pointer on
+success. The property holds vacuously on `Err`. Similarly,
+`Align(head.unwrap_if_some())` applies only when `head` is `Some`.
+Neither projection calls Rust's `unwrap()`.
+
+An `ensures` condition can use `is_some()`, `is_none()`, `is_ok()`, or `is_err()`.
+For example, `#[rapx::ensures(NonNull(p) if return.is_ok())]` constrains
+`p` only on success. A guard on an argument such as `if x.result.is_err()`
+uses its entry value. A guard on `return` uses the result at function exit.
+
+The compound tag `Deref(p, T)`
 asserts allocation and bounds.
 
 Function attributes accept these equivalent forms. Address checks against

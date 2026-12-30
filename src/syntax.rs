@@ -11,7 +11,7 @@
 //!
 //! where `kind = "..."` (a string literal) applies to the property in the same
 //! attribute. `if ...` is only valid in `ensures`: the property is promised
-//! if an entry property holds or a boolean return value matches.
+//! if an entry property holds or a return value matches a boolean or variant guard.
 
 pub mod compound;
 pub mod expression;
@@ -40,9 +40,61 @@ pub struct AttrProperty {
 }
 
 #[derive(Debug, Clone)]
-pub enum Condition<P = Box<AttrProperty>> {
+pub enum Condition<P = Box<AttrProperty>, E = P> {
     Entry(P),
+    /// The opposite variant discharges the guarantee at function exit.
+    Exit(E),
     Return(bool),
+}
+
+/// Variant queries on arguments are entry premises. A return query is an
+/// exit implication, so its first alternative checks the opposite variant.
+pub(crate) fn variant_guard(expr: &Expr) -> Option<(&Expr, &'static str, bool)> {
+    let Expr::MethodCall(call) = unparen(expr) else {
+        return None;
+    };
+    if !call.args.is_empty() || call.turbofish.is_some() {
+        return None;
+    }
+    let receiver = unparen(&call.receiver);
+    let mut root = receiver;
+    while let Expr::Field(field) = root {
+        root = unparen(&field.base);
+    }
+    let exit = match root {
+        Expr::Return(r) if r.expr.is_none() => true,
+        Expr::Path(p) if p.path.get_ident().is_some() => false,
+        _ => return None,
+    };
+    let method = match (call.method.to_string().as_str(), exit) {
+        ("is_some", false) | ("is_none", true) => "is_some",
+        ("is_none", false) | ("is_some", true) => "is_none",
+        ("is_ok", false) | ("is_err", true) => "is_ok",
+        ("is_err", false) | ("is_ok", true) => "is_err",
+        _ => return None,
+    };
+    Some((receiver, method, exit))
+}
+
+/// Only a positive guard on the same place permits the shorthand `unwrap()`.
+fn guarded_payload(args: &mut [Expr], receiver: &Expr, projection: &str) {
+    use syn::visit_mut::{self, VisitMut};
+    struct Rewrite<'a>(&'a Expr, &'a str);
+    impl VisitMut for Rewrite<'_> {
+        fn visit_expr_method_call_mut(&mut self, call: &mut syn::ExprMethodCall) {
+            if call.method == "unwrap"
+                && call.args.is_empty()
+                && call.turbofish.is_none()
+                && unparen(&call.receiver) == self.0
+            {
+                call.method = syn::Ident::new(self.1, call.method.span());
+            }
+            visit_mut::visit_expr_method_call_mut(self, call);
+        }
+    }
+    for arg in args {
+        Rewrite(receiver, projection).visit_expr_mut(arg);
+    }
 }
 
 /// Both JSON and attribute guards accept the same boolean return expressions.
@@ -75,11 +127,39 @@ impl Parse for AttrProperty {
 
         if input.peek(Token![if]) {
             input.parse::<Token![if]>()?;
-            property.condition = Some(if input.peek(Token![return]) || input.peek(Token![!]) {
-                Condition::Return(input.parse::<ReturnGuard>()?.0)
-            } else {
-                Condition::Entry(Box::new(parse_property_head(input)?))
-            });
+            let fork = input.fork();
+            property.condition = Some(
+                if let Ok(expr) = fork.parse::<Expr>()
+                    && let Some((receiver, method, exit)) = variant_guard(&expr)
+                {
+                    use syn::parse::discouraged::Speculative;
+                    input.advance_to(&fork);
+                    match (method, exit) {
+                        ("is_ok", false) | ("is_err", true) => {
+                            guarded_payload(&mut property.args, receiver, "unwrap_if_ok")
+                        }
+                        ("is_some", false) | ("is_none", true) => {
+                            guarded_payload(&mut property.args, receiver, "unwrap_if_some")
+                        }
+                        _ => {}
+                    }
+                    let test = Box::new(AttrProperty {
+                        tag: method.into(),
+                        args: vec![receiver.clone()],
+                        kind: None,
+                        condition: None,
+                    });
+                    if exit {
+                        Condition::Exit(test)
+                    } else {
+                        Condition::Entry(test)
+                    }
+                } else if input.peek(Token![return]) || input.peek(Token![!]) {
+                    Condition::Return(input.parse::<ReturnGuard>()?.0)
+                } else {
+                    Condition::Entry(Box::new(parse_property_head(input)?))
+                },
+            );
         }
         while input.peek(Token![,]) {
             let fork = input.fork();

@@ -92,7 +92,9 @@ impl ContractPlace {
                 }
                 ContractProjection::Downcast { variant_name, .. } => {
                     if variant_name == "Some" {
-                        result = format!("unwrap_if_some({result})");
+                        result.push_str(".unwrap_if_some()");
+                    } else if variant_name == "Ok" {
+                        result.push_str(".unwrap_if_ok()");
                     } else {
                         result.push_str(&format!(".{variant_name}"));
                     }

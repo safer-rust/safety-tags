@@ -475,6 +475,7 @@ pub fn declaration<T: Copy, D: Copy, R: Copy, S>(
             }
             Some(Condition::Entry(input.as_ref()))
         }
+        Some(Condition::Exit(input)) => Some(Condition::Exit(input.as_ref().clone())),
         Some(Condition::Return(value)) => Some(Condition::Return(*value)),
         None => None,
     };
@@ -491,7 +492,7 @@ fn unresolved<T: Copy, D: Copy, R: Copy>(props: &[Property<T, D, R>]) -> bool {
 /// Check the premise first so a failed condition can never become a fact.
 pub fn bind_ensures<P, T: Copy, D: Copy, R: Copy, S>(
     property: &P,
-    condition: Option<syntax::Condition<&P>>,
+    condition: Option<syntax::Condition<&P, P>>,
     span: Option<S>,
     bind: impl Fn(&P) -> Vec<Property<T, D, R>>,
     returns_bool: impl FnOnce() -> bool,
@@ -508,6 +509,16 @@ pub fn bind_ensures<P, T: Copy, D: Copy, R: Copy, S>(
     let mut properties = bind(property);
     if unresolved(&properties) {
         return Err(UnresolvedProperty);
+    }
+    if let Some(Condition::Exit(ref opposite)) = condition {
+        let guard = bind(opposite);
+        if unresolved(&guard) {
+            return Err(UnresolvedPremise);
+        }
+        properties = vec![Property::new_or(vec![
+            Property::conjunction(guard),
+            Property::conjunction(properties),
+        ])];
     }
     if let Some(Condition::Return(expected)) = condition {
         if !returns_bool() {

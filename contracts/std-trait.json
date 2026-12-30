@@ -123,6 +123,23 @@
   },
   "core::alloc::Allocator": {
     "methods": {
+      "allocate": {
+        "ensures": [
+          { "tag": "NonNull", "args": ["return.unwrap_if_ok()"] },
+          { "tag": "ValidNum", "args": ["addr(return.unwrap_if_ok()) % layout.align() == 0"] },
+          { "tag": "ValidNum", "args": ["return.unwrap_if_ok().len() >= layout.size()"] },
+          {
+            "any": [
+              { "tag": "ValidNum", "args": ["return.unwrap_if_ok().len() == 0"] },
+              [
+                { "tag": "Allocated", "args": ["return.unwrap_if_ok()", "u8", "return.unwrap_if_ok().len()"] },
+                { "tag": "InBound", "args": ["return.unwrap_if_ok()", "u8", "return.unwrap_if_ok().len()"] },
+                { "tag": "Owning", "args": ["return.unwrap_if_ok()"] }
+              ]
+            ]
+          }
+        ]
+      },
       "grow": {
         "requires": [
           {

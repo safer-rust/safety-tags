@@ -287,7 +287,7 @@ pub fn inherited_ensures(owner: &str, method: &str) -> &'static [String] {
         .map_or(&[], |entry| &entry.ensures)
 }
 
-pub type Guard<'a> = crate::syntax::Condition<&'a JsonProperty>;
+pub type Guard<'a> = crate::syntax::Condition<&'a JsonProperty, JsonProperty>;
 
 /// A named signature may be absent from external metadata.
 pub fn parameter_names(names: &[String]) -> Option<&[String]> {
@@ -319,9 +319,23 @@ impl JsonProperty {
                 }
                 Ok(Some(Guard::Entry(input)))
             }
-            Some(JsonCondition::Return(text)) => syn::parse_str::<ReturnGuard>(text)
-                .map(|value| Some(Guard::Return(value.0)))
-                .map_err(|_| format!("invalid return guard '{text}'")),
+            Some(JsonCondition::Return(text)) => {
+                if let Ok(value) = syn::parse_str::<ReturnGuard>(text) {
+                    return Ok(Some(Guard::Return(value.0)));
+                }
+                let invalid = || format!("invalid return guard '{text}'");
+                let expr = syn::parse_str(text).map_err(|_| invalid())?;
+                let Some((receiver, method, true)) = crate::syntax::variant_guard(&expr) else {
+                    return Err(invalid());
+                };
+                Ok(Some(Guard::Exit(JsonProperty {
+                    tag: method.into(),
+                    args: vec![quote::quote!(#receiver).to_string()],
+                    kind: None,
+                    any: None,
+                    condition: None,
+                })))
+            }
         }
     }
 

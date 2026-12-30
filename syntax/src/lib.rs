@@ -354,6 +354,17 @@ pub fn memory_args(expr: &Expr) -> Option<Vec<&Expr>> {
 }
 
 pub fn reject_bare_operation(expr: &Expr) -> syn::Result<()> {
+    if let Expr::MethodCall(method) = unparen(expr)
+        && matches!(
+            method.method.to_string().as_str(),
+            "unwrap_if_some" | "unwrap_if_ok"
+        )
+    {
+        return Err(syn::Error::new(
+            method.method.span(),
+            "expected a predicate, found a variant projection",
+        ));
+    }
     if let Some((name, _)) = call(expr)
         && matches!(
             name.to_string().as_str(),
@@ -367,7 +378,6 @@ pub fn reject_bare_operation(expr: &Expr) -> syn::Result<()> {
                 | "size_of"
                 | "len"
                 | "iter"
-                | "unwrap_if_some"
                 | "deref"
         )
     {

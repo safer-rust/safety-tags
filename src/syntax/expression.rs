@@ -186,7 +186,7 @@ fn call_term<'a>(expr: &'a Expr, call: &'a syn::ExprCall) -> Option<Term<'a>> {
     p.path.get_ident()?;
     let args = &call.args;
     Some(match (name.as_str(), args.len()) {
-        ("mem" | "Deref" | "iter" | "unwrap_if_some", 1) => Term::Place(expr),
+        ("mem" | "Deref" | "iter", 1) => Term::Place(expr),
         ("len", 1) => Term::Len(&args[0]),
         ("size_of", 1) => Term::SizeOf(ident(&args[0])?),
         ("align_of", 1) => Term::AlignOf(ident(&args[0])?),

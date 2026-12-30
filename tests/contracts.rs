@@ -362,7 +362,8 @@ fn operations_are_operands_and_only_comparisons_are_predicates() {
         "size(allocation(p))",
         "end(allocation(p))",
         "iter(items)",
-        "unwrap_if_some(p)",
+        "p.unwrap_if_some()",
+        "p.unwrap_if_ok()",
         "align_of(T)",
     ] {
         assert!(parse_rapx_attr(&format!("#[rapx::requires({op})]"), "requires").is_err());
@@ -543,4 +544,24 @@ fn bundled_contracts_load() {
         )
         .unwrap()
     );
+}
+
+#[test]
+fn variant_guards_distinguish_entry_from_exit() {
+    for (method, opposite) in [
+        ("is_some", "is_none"),
+        ("is_none", "is_some"),
+        ("is_ok", "is_err"),
+        ("is_err", "is_ok"),
+    ] {
+        let parse = |receiver| {
+            let text = format!("#[rapx::ensures(NonNull(p) if {receiver}.{method}())]");
+            parse_rapx_attr(&text, "ensures")
+                .unwrap()
+                .unwrap()
+                .condition
+        };
+        assert!(matches!(parse("x.field"), Some(Condition::Entry(p)) if p.tag == method));
+        assert!(matches!(parse("return"), Some(Condition::Exit(p)) if p.tag == opposite));
+    }
 }
