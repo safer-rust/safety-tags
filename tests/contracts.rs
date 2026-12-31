@@ -80,10 +80,9 @@ fn positional_forms_and_roles() {
         find_spec("SliceOffset").unwrap().contract_kind,
         ContractKind::Postcond
     );
-    assert_eq!(
-        find_spec("Alias").unwrap().contract_kind,
-        ContractKind::Hazard
-    );
+    for name in ["Alias", "Uninit"] {
+        assert_eq!(find_spec(name).unwrap().contract_kind, ContractKind::Hazard);
+    }
 }
 
 #[test]
@@ -468,6 +467,10 @@ fn ownership_forms_validate_arity_and_lifetime_names() {
     };
     assert_eq!(select("Alias(p)"), Ok(&[Target][..]));
     assert_eq!(select("Alive(p)"), Ok(&[Target][..]));
+    assert_eq!(
+        select("Alive(p, 'a, len)"),
+        Ok(&[Target, Lifetime, Expr][..])
+    );
     for body in ["Alive(p, 'a)", "Alive(p, 'static)"] {
         assert_eq!(select(body), Ok(&[Target, Lifetime][..]));
     }

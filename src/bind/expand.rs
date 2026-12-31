@@ -63,6 +63,16 @@ fn compound_param_ty_matches_arg_kind(def_ty: &str, kind: ArgKind) -> bool {
     )
 }
 
+pub(super) fn infers_pointee(name: &str) -> bool {
+    if let Some(spec) = spec::find_spec(name) {
+        return spec.kind.infer_pointee();
+    }
+    Registry::builtins().lookup(name).is_some_and(|compound| {
+        matches!(compound.param_tys.as_slice(), [ptr, ty, ..] if ptr == "Ptr" && ty == "Ty")
+            && compound.required <= 2
+    })
+}
+
 impl CompoundSpec {
     fn with_defaults<'a>(&self, args: &'a [Expr]) -> Cow<'a, [Expr]> {
         // An omitted '?' before the defaults leaves a positional gap.
@@ -113,6 +123,23 @@ impl CompoundSpec {
                 CompoundArg::Lit(text) => {
                     let mut value = syn::parse_str(text)
                         .map_err(|err| format!("invalid compound argument {text}: {err}"))?;
+                    // Positional gaps keep shorter calls intact. Expressions
+                    // can still reference trailing defaults after such a gap.
+                    let start = self.params.len() - self.defaults.len();
+                    if exprs.len() < start && !self.defaults.is_empty() {
+                        let defaults = self
+                            .defaults
+                            .iter()
+                            .map(|n| syn::parse_str(&n.to_string()))
+                            .collect::<syn::Result<Vec<Expr>>>()
+                            .map_err(|e| e.to_string())?;
+                        safety_tags_syntax::substitute(
+                            &mut value,
+                            &self.params[start..],
+                            &defaults,
+                        )
+                        .map_err(|e| e.to_string())?;
+                    }
                     safety_tags_syntax::substitute(&mut value, &self.params, exprs)
                         .map_err(|err| err.to_string())?;
                     resolved.push(value);
@@ -132,8 +159,12 @@ impl CompoundSpec {
         display: impl Fn(&str, &Expr) -> String,
     ) -> Result<Vec<Property<T, D, R>>, String> {
         self.check_arguments(args.len())?;
-        let mut properties =
-            self.expand_body(&self.body, &self.with_defaults(args), &bind, &warn)?;
+        let mut properties = self.expand_body(
+            &self.body,
+            &self.with_defaults(args),
+            &|name, args| Ok(bind(name, args)),
+            &warn,
+        )?;
         let names: Vec<_> = self
             .param_tys
             .iter()
@@ -176,7 +207,7 @@ impl CompoundSpec {
         &self,
         body: &CompoundBody,
         exprs: &[Expr],
-        bind: &impl Fn(&str, &[Expr]) -> Vec<Property<T, D, R>>,
+        bind: &impl Fn(&str, &[Expr]) -> Result<Vec<Property<T, D, R>>, String>,
         warn: &impl Fn(String),
     ) -> Result<Vec<Property<T, D, R>>, String> {
         match body {
@@ -193,6 +224,10 @@ impl CompoundSpec {
                 }
                 // All optional branches may be omitted. An empty Or would fail verification.
                 if !and && !properties.is_empty() {
+                    // Preserve an all-false disjunction as an obligation.
+                    if properties.iter().any(|p| !literal_false(p)) {
+                        properties.retain(|p| !literal_false(p));
+                    }
                     return Ok(vec![Property::new_or(properties)]);
                 }
                 Ok(properties)
@@ -218,7 +253,7 @@ impl CompoundSpec {
                 let Some(resolved) = self.resolve_args(args, exprs)? else {
                     return Ok(Vec::new());
                 };
-                let properties = bind(tag, &resolved);
+                let properties = bind(tag, &resolved)?;
                 if properties.is_empty() {
                     return Err(format!("compound `{}` could not bind `{tag}`", self.name));
                 }
@@ -226,6 +261,35 @@ impl CompoundSpec {
             }
         }
     }
+}
+
+fn literal_false<T: Copy, D: Copy, R: Copy>(property: &Property<T, D, R>) -> bool {
+    use crate::ir::ContractExpr::Const;
+    let [PropertyArg::Predicates(items)] = property.args() else {
+        return false;
+    };
+    items.iter().any(|item| {
+        matches!((&item.lhs, &item.rhs), (Const(a), Const(b))
+            if !item.op.compare(a,b,PartialEq::eq,PartialOrd::lt,PartialOrd::le))
+    })
+}
+
+/// Resolve nested builtins in scopes with their own primitive operand lookup.
+pub(super) fn builtin<T: Copy, D: Copy, R: Copy>(
+    name: &str,
+    args: &[Expr],
+    leaf: &impl Fn(&str, &[Expr]) -> Result<Property<T, D, R>, String>,
+) -> Result<Vec<Property<T, D, R>>, String> {
+    let Some(def) = Registry::builtins().lookup(name) else {
+        return leaf(name, args).map(|p| vec![p]);
+    };
+    def.check_arguments(args.len())?;
+    def.expand_body(
+        &def.body,
+        &def.with_defaults(args),
+        &|tag, args| builtin(tag, args, leaf),
+        &|_| {},
+    )
 }
 
 /// Cached builtin subsumption map (see [`subsumption_closure`]).
@@ -246,7 +310,7 @@ fn builtin_subsumptions_map() -> &'static HashMap<String, CompoundSpec> {
 /// in `std-subsumption.rs` with the same `Name(params) { body }` syntax; the
 /// head is an existing primitive tag and the body a pure conjunction of weaker
 /// primitive calls whose parameters map positionally to the head's arguments
-/// (e.g. `Init(p, T, n) ⇒ Typed(p, T)`).  Pointer-validity primitives
+/// (e.g. `Init(p, T, n) ⇒ Typed(p, T, n)`).  Pointer-validity primitives
 /// (`NonNull`/`Allocated`/`InBound`) are deliberately *not* implied: they are
 /// orthogonal requirements stated explicitly by contracts.
 ///
@@ -318,8 +382,22 @@ fn resolve_subsumption_args<T: Copy, D: Copy, R: Copy>(
     for a in args {
         match a {
             CompoundArg::Param(i) => {
-                let pa = atom.args.get(*i)?;
-                resolved.push(pa.clone())
+                if let Some(arg) = atom.args.get(*i) {
+                    resolved.push(arg.clone());
+                    continue;
+                }
+                // A trailing count can be implicit in the asserted IR.
+                let spec = spec::find_spec(spec::tag_name_for_kind(atom.kind)?)?;
+                let form = spec
+                    .select_form(atom.args.len(), |pos, role| role.accepts(&atom.args[pos]))
+                    .ok()?;
+                let (index, value) = atom.kind.default_expr(form)?;
+                if index != *i {
+                    return None;
+                }
+                resolved.push(PropertyArg::Expr(crate::ir::ContractExpr::Const(
+                    value.into(),
+                )));
             }
             CompoundArg::Lit(s) => {
                 panic!("unsupported literal in bundled subsumption rule: {s}");

@@ -265,6 +265,9 @@ fn bound_memory_checks_distinguish_storage_lifetime_and_coverage() {
     let check = |kind, args| {
         Prop::new_atom(kind, args).check(|request| match request {
             CheckRequest::Alive(AliveArgs::Storage(a)) => a.check(|_| (false, Some(true))),
+            CheckRequest::Alive(AliveArgs::Lifetime(a)) if a.n.is_some() => {
+                a.check(|_| (true, Some(false)), |_, _| None)
+            }
             CheckRequest::Alive(AliveArgs::Lifetime(a)) => {
                 a.check(|_| (false, Some(true)), |_, _| None)
             }
@@ -293,6 +296,12 @@ fn bound_memory_checks_distinguish_storage_lifetime_and_coverage() {
         })
     };
     assert_eq!(check(PropertyKind::Alive, vec![n(100)]), Some(true));
+    for count in [0, 1] {
+        assert_eq!(
+            check(PropertyKind::Alive, vec![n(100), Arg::Region(1), n(count)]),
+            Some(count == 0)
+        );
+    }
     assert_eq!(
         check(PropertyKind::Alive, vec![n(100), Arg::Region(1)]),
         None

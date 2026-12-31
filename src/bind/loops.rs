@@ -128,38 +128,51 @@ pub trait BindLoop<T: Copy + Eq, D: Copy + Eq> {
                     });
                 }
                 "ValidPtr" => {
-                    let args = call.args.iter().collect::<Vec<_>>();
-                    let [target, tail @ ..] = args.as_slice() else {
-                        return Err("expected ValidPtr(pointer[, type[, count]])".into());
-                    };
+                    let mut args = call.args.iter().cloned().collect::<Vec<_>>();
+                    let target = args.first().ok_or("expected a pointer")?;
                     let (place, actual) = self.pointer(target, "ValidPtr")?;
-                    if place.projections.contains(&ContractProjection::Deref) || tail.len() > 2 {
-                        return Err("expected ValidPtr(pointer[, type[, count]])".into());
+                    if place.projections.contains(&ContractProjection::Deref) {
+                        return Err("expected a pointer, found a dereference".into());
                     }
-                    let ty = match tail.first() {
-                        None | Some(Expr::Infer(_)) => actual,
-                        Some(expr) => self.pointee(expr, actual, "ValidPtr")?,
-                    };
-                    let n = match tail.get(1) {
-                        Some(n) => self.integer(n)?,
-                        None => ContractExpr::Const(1),
-                    };
-                    let ptr = Value(Place(place));
-                    let access = vec![ptr.clone(), Ty(ty), Value(n)];
-                    // Keep the size-zero alternative, including for generic pointees.
-                    return Ok(Property::new_and(vec![
-                        Property::new_atom(K::NonNull, vec![ptr]),
-                        Property::new_or(vec![
-                            Property::new_atom(
-                                K::Size,
-                                vec![Ty(ty), Value(ContractExpr::Const(0))],
-                            ),
-                            Property::new_and(vec![
-                                Property::new_atom(K::Allocated, access.clone()),
-                                Property::new_atom(K::InBound, access),
-                            ]),
-                        ]),
-                    ]));
+                    if args.len() == 1 {
+                        args.push(syn::parse_quote!(_));
+                    }
+                    let properties =
+                        super::expand::builtin("ValidPtr", &args, &|tag, operands| {
+                            use crate::spec::ArgKind;
+                            let spec = crate::spec::find_spec(tag)
+                                .ok_or_else(|| format!("unknown primitive {tag}"))?;
+                            if spec.kind == K::ValidNum {
+                                let predicates = operands
+                                    .iter()
+                                    .map(|expr| {
+                                        super::bind_comparison(expr, |value| {
+                                            self.integer(unparen(value))
+                                        })
+                                    })
+                                    .collect::<Result<_, _>>()?;
+                                return Ok(Property::from_numeric_predicates(predicates));
+                            }
+                            let resolve = |role, expr: &Expr| {
+                                Some(match role {
+                                    ArgKind::Target if expr == &args[0] => {
+                                        Value(Place(place.clone()))
+                                    }
+                                    ArgKind::Ty if matches!(expr, Expr::Infer(_)) => Ty(actual),
+                                    ArgKind::Ty => Ty(self.pointee(expr, actual, tag).ok()?),
+                                    ArgKind::Expr => Value(self.integer(expr).ok()?),
+                                    _ => return None,
+                                })
+                            };
+                            let invalid = || format!("invalid arguments for {tag}");
+                            let form = spec
+                                .select_call(operands, |expr, role| resolve(role, expr).is_some())
+                                .map_err(|_| invalid())?;
+                            let bound = super::bind_positional(spec, form, operands, resolve)
+                                .ok_or_else(invalid)?;
+                            Ok(super::tagged_atom(spec, spec.kind, bound))
+                        })?;
+                    return Ok(Property::conjunction(properties));
                 }
                 _ => {}
             }
@@ -189,9 +202,7 @@ pub trait BindLoop<T: Copy + Eq, D: Copy + Eq> {
                     args.push(Value(Place(self.pointer(other, &tag)?.0)));
                 }
                 match pointee {
-                    None | Some(Expr::Infer(_))
-                        if matches!(kind, K::Align | K::Typed | K::Allocated) =>
-                    {
+                    None | Some(Expr::Infer(_)) if super::expand::infers_pointee(&tag) => {
                         args.push(Ty(actual))
                     }
                     Some(ty) => args.push(Ty(self.pointee(ty, actual, &tag)?)),

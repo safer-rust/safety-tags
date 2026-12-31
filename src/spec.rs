@@ -37,6 +37,7 @@ mod todo;
 mod r#trait;
 mod typed;
 mod uni_internal_mut;
+mod uninit;
 mod unreachable;
 mod unwrap;
 mod valid_c_string;
@@ -83,16 +84,17 @@ define_properties! {
     Alias(p: Target): Hazard => AliasArgs::check;
 
     /// The address of `p` is a multiple of the alignment of `T`.
-    Align(p: Target, T: Ty): Precond => AlignArgs::check;
+    Align[pointee](p: Target, T: Ty): Precond => AlignArgs::check;
 
     /// The pointee's storage [is live](Alive::check) at the point of use.
     /// With a lifetime argument, the source must also [outlive it](Alive::check_lifetime).
     Alive(p: Target): Precond => AliveStorageArgs::check;
     Alive(p: Target, lifetime: Lifetime): Precond => AliveLifetimeArgs::check;
+    Alive(p: Target, lifetime: Lifetime, n: Expr): Precond => AliveLifetimeArgs::check;
 
     /// A [live allocation](Allocated::check_subrange) covers the requested elements at `p`. A named allocator can be specified with `allocator = name`.
     /// See [byte](Allocated::check_bytes) and [element](Allocated::check_elements) checks for Rust hosts.
-    Allocated(p: Target): Precond => AllocatedPointerArgs::check;
+    Allocated[pointee](p: Target): Precond => AllocatedPointerArgs::check;
     Allocated(p: Target, T: Ty, n: Expr = 1): Precond => AllocatedElementsArgs::check;
     Allocated(p: Target, T: Ty, n: Expr = 1, allocator: Ident): Precond => AllocatedAllocatorArgs::check;
 
@@ -104,7 +106,7 @@ define_properties! {
 
     /// A [pointer movement](InBound::check_within) stays within its allocation,
     /// or a slice [index](InBound::check_index) or [range](InBound::check_range) fits.
-    InBound(p: Target): Precond => InBoundPointerArgs::check;
+    InBound[pointee](p: Target): Precond => InBoundPointerArgs::check;
     InBound(slice: Target, index: Expr): Precond [index_access] => InBoundSliceArgs::check;
     InBound(p: Target, T: Ty, count: Expr = 1): Precond => InBoundTypedPointerArgs::check;
 
@@ -119,7 +121,7 @@ define_properties! {
     IndicesInBound(indices: Target, len: Expr): Precond => IndicesInBoundArgs::check;
 
     /// The selected elements are initialized and satisfy the type invariant of `T`. See [prefix coverage](Init::check_prefix) and [concrete accesses](Init::check_elements).
-    Init(p: Target): Precond | Hazard | Option => InitPointerArgs::check;
+    Init[pointee](p: Target): Precond | Hazard | Option => InitPointerArgs::check;
     Init(p: Target, T: Ty, n: Expr = 1): Precond | Hazard | Option => InitElementsArgs::check;
 
     /// The type contains no interior mutability.
@@ -184,11 +186,14 @@ define_properties! {
     Trait(T: Ty, bound: Ident): Precond | Option => TraitArgs::check;
 
     /// Each selected value satisfies the type invariant of `T`. See [type checks](Typed::check).
-    Typed(p: Target): Precond => TypedPointerArgs::check;
+    Typed[pointee](p: Target): Precond => TypedPointerArgs::check;
     Typed(p: Target, T: Ty, n: Expr = 1): Precond => TypedElementsArgs::check;
 
     /// Interior mutation is exclusive to a unique owner.
     UniInternalMut(T: Ty): Precond => UniInternalMutArgs::check;
+
+    /// Producing an uninitialized value requires a type that permits it immediately.
+    Uninit(T: Ty): Hazard => UninitArgs::check;
 
     /// Execution cannot reach this point.
     Unreachable(): Precond => UnreachableArgs::check;

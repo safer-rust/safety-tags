@@ -189,7 +189,14 @@ fn init_implies_typed_in_one_direction() {
     let weaker = subsumption_closure(&atom);
     assert_eq!(weaker.len(), 1);
     assert_eq!(weaker[0].kind, K::Typed);
-    assert_eq!(weaker[0].args, args[..2]);
+    assert_eq!(weaker[0].args, args);
+    let mut range = atom.clone();
+    for count in [E::Const(0), E::Const(4), E::Place(ContractPlace::arg(1))] {
+        range.args[2] = A::Expr(count);
+        assert_eq!(subsumption_closure(&range)[0].args, range.args);
+    }
+    range.args.pop();
+    assert_eq!(subsumption_closure(&range)[0].args, args);
     assert!(subsumption_closure(&weaker[0]).is_empty());
 }
 
@@ -532,6 +539,12 @@ fn allocation_fact_needs_a_positive_count_on_the_same_field() {
             ],
         )
     };
+    use safety_tags::invariants::owner_fields;
+    assert_eq!(
+        owner_fields("alloc::vec::Vec", K::Owning).collect::<Vec<_>>(),
+        ["buf.inner.ptr"]
+    );
+    assert_eq!(owner_fields("alloc::vec::Vec", K::Allocated).next(), None);
     assert!(owner_fact(&fact(1), K::Allocated, &[2, 0]));
     assert!(!owner_fact(&fact(0), K::Allocated, &[2, 0]));
     assert!(!owner_fact(&fact(1), K::Allocated, &[2]));
@@ -703,6 +716,12 @@ fn compound_reports_keep_supplied_arguments_on_each_property() {
             .expand(
                 &args,
                 |tag, operands| match tag {
+                    "ValidNum" => {
+                        assert_eq!(operands, &[parse_quote!(1 == 0)]);
+                        vec![Prop::from_numeric_predicates(vec![
+                            bind::bind_comparison(&operands[0], loops::integer_literal).unwrap(),
+                        ])]
+                    }
                     "ZST" => {
                         assert_eq!(operands, &[parse_quote!(T)]);
                         vec![Prop::new_simple(K::Size)]
@@ -874,6 +893,26 @@ impl bind::Signature<&'static str, (), ()> for Scope {
 }
 
 #[test]
+fn runtime_alignment_uses_the_address_and_the_requested_byte_alignment() {
+    use bind::Signature;
+    let alignments: [Expr; 2] = [parse_quote!(Arg_1), parse_quote!(8)];
+    for alignment in alignments {
+        let actual = Scope
+            .call("Align", &[parse_quote!(Arg_0), alignment.clone()])
+            .unwrap();
+        let expected = Scope
+            .call(
+                "ValidNum",
+                &[parse_quote!(Arg_0.addr() % (#alignment) == 0)],
+            )
+            .unwrap();
+        assert_eq!(actual[0].args(), expected[0].args());
+        assert_eq!(actual[0].kind(), Some(K::ValidNum));
+        assert_eq!(actual[0].origin().unwrap().name, "Align");
+    }
+}
+
+#[test]
 fn pointer_tags_infer_before_overload_selection_and_expansion() {
     use bind::Signature;
     for tag in ["Align", "Allocated", "InBound", "Typed", "Init"] {
@@ -958,6 +997,15 @@ fn loop_alternatives_preserve_groups_and_reject_invalid_branches() {
         assert_eq!(site, LoopAnnotationKind::Invariant);
         Scope.bind(site, &terms.map_err(|e| e.to_string())?)
     };
+    let default = read("#[rapx::loops::invariant(ValidPtr(Arg_0))]").unwrap();
+    let mut signature = bind::Signature::call(&Scope, "ValidPtr", &[parse_quote!(Arg_0)]).unwrap();
+    // Display origins depend on the annotation context.
+    for property in &mut signature {
+        property.clear_origin();
+        safety_tags::ir::map_atoms(property, &mut |atom| atom.origin = None);
+    }
+    assert_eq!(default, vec![Prop::conjunction(signature)]);
+    assert!(read("#[rapx::loops::invariant(ValidPtr(Arg_0, _, 2, 3))]").is_err());
     let args = "Null(Arg_0), (Align(Arg_0), ValidPtr(Arg_0, _, 2), Typed(Arg_0), Owning(Arg_0))";
     let result = read(&format!("#[rapx::loops::invariant::any({args})]")).unwrap();
     assert_eq!(

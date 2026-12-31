@@ -459,9 +459,11 @@ fn type_to_arg_expr(ty: Type) -> Expr {
     Expr::Verbatim(ty.to_token_stream())
 }
 
+pub(crate) const LIFETIME_PREFIX: &str = "__rapx_lifetime_";
+
 /// Strips the leading `'` from Rust lifetime tokens so that `syn` can
 /// parse them as regular identifier expressions inside attribute arguments.
-/// For example, `'a` becomes `a`, `'static` becomes `static_lifetime`.
+/// Keep lifetime operands distinct from count expressions until binding.
 ///
 /// String literals (`"..."`) and char literals (`'x'`) are copied verbatim so
 /// their contents are never altered.
@@ -509,6 +511,7 @@ fn strip_lifetime_ticks(s: &str) -> String {
                     out.extend(&chars[i..i + len]);
                     i += len;
                 } else {
+                    out.push_str(LIFETIME_PREFIX);
                     i += 1;
                 }
             }

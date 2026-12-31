@@ -5,7 +5,7 @@ macro_rules! define_properties {
     // signatures before generating one enum variant and one registry entry.
     ($(
         $(#[$doc:meta])+
-        $kind:ident ($($first:tt)*)
+        $kind:ident $([$infer:ident])? ($($first:tt)*)
         : $role:ident $(| $other:ident)* $([$first_lowering:ident])? => $view:ident :: check;
         $(
             $name:ident ($($params:tt)*)
@@ -17,7 +17,7 @@ macro_rules! define_properties {
         )*
         define_properties!(@registry $(
             $(#[$doc])+
-            $kind [
+            $kind $(($infer))? [
                 ($($first)*) $([$first_lowering])? => $view::check;
                 $(($($params)*) $([$lowering])? => $next_view::check;)*
             ] : $role $(| $other)*;
@@ -35,7 +35,7 @@ macro_rules! define_properties {
     };
     (@registry $(
         $(#[$doc:meta])+
-        $kind:ident
+        $kind:ident $(($infer:ident))?
         [$(($($params:tt)*) $([$lowering:ident])?
             => $view:ident :: check;)+]
         : $role:ident $(| $other:ident)*;
@@ -66,6 +66,14 @@ macro_rules! define_properties {
                     $(Self::$kind => &[define_properties!(@role $role), $(define_properties!(@role $other)),*],)*
                     Self::Unknown => &[ContractKind::Precond],
                     Self::LoopEntryRangeEq | Self::NonOverlapPrefix | Self::WriteAccess => &[],
+                }
+            }
+
+            /// Whether the second operand defaults to the pointee type.
+            pub(crate) const fn infer_pointee(self) -> bool {
+                match self {
+                    $(Self::$kind => define_properties!(@infer $($infer)?),)*
+                    _ => false,
                 }
             }
 
@@ -117,6 +125,8 @@ macro_rules! define_properties {
                 => $view::check;)*];)*
         }
     };
+    (@infer pointee) => { true };
+    (@infer) => { false };
     (@role Option) => { ContractKind::Option_ };
     (@role $role:ident) => { ContractKind::$role };
     (@lowering index_access) => { Some(signature::FormLowering::IndexAccess) };

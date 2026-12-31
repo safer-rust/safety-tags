@@ -138,10 +138,44 @@ pub fn load_std_contracts_json() -> &'static HashMap<String, Vec<JsonProperty>> 
 /// Returns the std-type-invariants database, mapping a type path key
 /// (e.g. `"core::num::nonzero::NonZero"`) to its invariant entries.
 pub fn get_std_type_invariants() -> &'static HashMap<String, Vec<JsonProperty>> {
-    static TYPE_INVARIANTS: OnceLock<HashMap<String, Vec<JsonProperty>>> = OnceLock::new();
-    TYPE_INVARIANTS.get_or_init(|| {
-        serde_json::from_str(include_str!("../contracts/std-type-invariants.json"))
-            .expect("failed to parse std type invariants")
+    &type_templates().entries
+}
+
+/// Structural metadata is separate from facts assumed for every value.
+pub(crate) fn storage_owner(key: &str) -> Option<&'static str> {
+    type_templates().owners.get(key)?.strip_prefix("$self.")
+}
+
+#[derive(Default)]
+struct TypeTemplates {
+    entries: HashMap<String, Vec<JsonProperty>>,
+    owners: HashMap<String, String>,
+}
+
+fn type_templates() -> &'static TypeTemplates {
+    #[derive(Deserialize)]
+    struct Entry {
+        storage_owner: Option<String>,
+        #[serde(flatten)]
+        property: JsonProperty,
+    }
+    static DB: OnceLock<TypeTemplates> = OnceLock::new();
+    DB.get_or_init(|| {
+        let entries: HashMap<String, Vec<Entry>> =
+            serde_json::from_str(include_str!("../contracts/std-type-invariants.json"))
+                .expect("failed to parse std type invariants");
+        let mut db = TypeTemplates::default();
+        for (key, group) in entries {
+            let mut properties = Vec::new();
+            for entry in group {
+                if let Some(field) = entry.storage_owner {
+                    assert!(db.owners.insert(key.clone(), field).is_none());
+                }
+                properties.push(entry.property);
+            }
+            db.entries.insert(key, properties);
+        }
+        db
     })
 }
 

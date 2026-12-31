@@ -27,7 +27,14 @@ pub fn bind_positional<T, D, R>(
     for (expr, role) in exprs.iter().zip(spec.roles(form, exprs.len())?) {
         let arg = match (role, expr) {
             (Bool(name), _) => PropertyArg::Bool(name, spec::bool_arg(name, expr)?),
-            (Lifetime, Expr::Path(path)) => PropertyArg::Ident(path.path.get_ident()?.to_string()),
+            (Lifetime, Expr::Path(path)) => {
+                let name = path.path.get_ident()?.to_string();
+                PropertyArg::Ident(
+                    name.strip_prefix(syntax::LIFETIME_PREFIX)
+                        .unwrap_or(&name)
+                        .to_owned(),
+                )
+            }
             (Ident, Expr::Assign(assign)) => resolve(role, &assign.right)?,
             _ => resolve(role, expr)?,
         };
@@ -303,19 +310,7 @@ pub trait Signature<T: Copy + Eq, D: Copy + Eq, R: Copy + Eq>: Numbers<T, D> {
     /// (including Size in ValidPtr) uses the same host-resolved type.
     fn call(&self, name: &str, exprs: &[Expr]) -> Result<Vec<Property<T, D, R>>, String> {
         if let [target, tail @ ..] = exprs
-            && matches!(
-                name,
-                "Align"
-                    | "Allocated"
-                    | "InBound"
-                    | "Init"
-                    | "Typed"
-                    | "ValidPtr"
-                    | "Deref"
-                    | "Ptr2Ref"
-                    | "Ptr2RefUninit"
-                    | "Drop"
-            )
+            && expand::infers_pointee(name)
             && matches!(tail.first(), None | Some(Expr::Infer(_)))
         {
             if self.pointee(target).is_none() {
@@ -327,6 +322,24 @@ pub trait Signature<T: Copy + Eq, D: Copy + Eq, R: Copy + Eq>: Numbers<T, D> {
             let mut args = vec![target.clone(), syn::parse_quote!(pointee(#target))];
             args.extend(tail.iter().skip(1).cloned());
             return self.call(name, &args);
+        }
+        // Reuse numeric predicates for a runtime alignment. A type or an
+        // inferred pointee keeps the existing type-based alignment check.
+        if let ("Align", [target, alignment]) = (name, exprs)
+            && projection_arg(alignment, "pointee").is_none()
+            && let Some(spec) = spec::find_spec(name)
+            && !self.accepts(spec, alignment, spec::ArgKind::Ty)
+            && self.number(alignment).is_some()
+        {
+            let comparison = syn::parse_quote!(#target.addr() % (#alignment) == 0);
+            let mut properties = self.call("ValidNum", &[comparison])?;
+            for property in &mut properties {
+                property.set_origin(
+                    name.into(),
+                    exprs.iter().map(crate::compound::render_expr_src).collect(),
+                );
+            }
+            return Ok(properties);
         }
         if let Some(props) = self.compound(name, exprs) {
             return Ok(props);

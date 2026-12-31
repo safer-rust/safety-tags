@@ -43,11 +43,19 @@
       ]
     },
     {
-      "tag": "Allocated",
-      "args": [
-        "$self.buf.inner.ptr",
-        "$elem",
-        "$self.buf.inner.cap.0"
+      "storage_owner": "$self.buf.inner.ptr",
+      "any": [
+        { "tag": "Size", "args": ["$elem", "0"] },
+        [
+          { "tag": "ValidNum", "args": ["$self.buf.inner.cap.0 == 0"] },
+          { "tag": "ValidNum", "args": ["$self.len == 0"] }
+        ],
+        [
+          { "tag": "ValidNum", "args": ["$self.buf.inner.cap.0 > 0"] },
+          { "tag": "ValidNum", "args": ["$self.len <= $self.buf.inner.cap.0"] },
+          { "tag": "Allocated", "args": ["$self.buf.inner.ptr", "$elem", "$self.buf.inner.cap.0"] },
+          { "tag": "Owning", "args": ["$self.buf.inner.ptr"] }
+        ]
       ]
     },
     {
@@ -63,19 +71,9 @@
       ]
     },
     {
-      "tag": "Owning",
-      "args": ["$self.buf.inner.ptr"]
-    },
-    {
       "tag": "ValidNum",
       "args": [
         "0 <= $self.len"
-      ]
-    },
-    {
-      "tag": "ValidNum",
-      "args": [
-        "$self.len <= $self.buf.inner.cap.0"
       ]
     }
   ],

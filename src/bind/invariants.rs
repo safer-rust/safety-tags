@@ -3,7 +3,7 @@ use crate::{
     PropertyKind,
     bind::Numbers,
     ir::{ContractExpr, ContractPlace, ContractProjection, Property, PropertyArg},
-    json::{JsonProperty, get_std_type_invariants},
+    json::{AnyItem, JsonProperty, get_std_type_invariants},
     spec::{self, ArgKind},
 };
 use syn::Expr;
@@ -69,6 +69,30 @@ pub fn owner_fact<T: Copy, D: Copy, R: Copy>(
             .is_some_and(|place| place.plain_field_path().as_deref() == Some(path))
 }
 
+/// Fields used for ownership transfer, including declared backing storage
+/// whose allocation depends on layout or capacity.
+pub fn owner_fields(key: &str, kind: PropertyKind) -> impl Iterator<Item = &'static str> + use<> {
+    let storage = crate::json::storage_owner(key);
+    get_std_type_invariants()
+        .get(key)
+        .into_iter()
+        .flatten()
+        .filter_map(move |entry| {
+            let Some(branches) = &entry.any else {
+                return owner_field(entry, kind);
+            };
+            let field = storage?;
+            (kind == PropertyKind::Owning
+                && branches.iter().any(|branch| match branch {
+                    AnyItem::Single(leaf) => owner_field(leaf, kind) == Some(field),
+                    AnyItem::And(group) => group
+                        .iter()
+                        .any(|leaf| owner_field(leaf, kind) == Some(field)),
+                }))
+            .then_some(field)
+        })
+}
+
 /// Match an invariant template and return its self-relative field path.
 pub fn owner_field(entry: &JsonProperty, kind: PropertyKind) -> Option<&str> {
     if !matches!(kind, PropertyKind::Allocated | PropertyKind::Owning)
@@ -85,11 +109,12 @@ pub fn owner_field(entry: &JsonProperty, kind: PropertyKind) -> Option<&str> {
 }
 
 /// Returned references carry the reference obligations in addition to the
-/// type's own entry. A Vec of zero-sized elements has no stored capacity bound.
+/// type's own entry. Layout guards belong to the template, so symbolic
+/// element types retain both possibilities.
 pub fn templates(
     key: &str,
     returned_reference: bool,
-    zst_vec: bool,
+    _element_is_zst: bool,
 ) -> impl Iterator<Item = (&'static JsonProperty, bool)> {
     let db = get_std_type_invariants();
     let references = returned_reference
@@ -98,17 +123,8 @@ pub fn templates(
         .into_iter()
         .flatten()
         .map(|entry| (entry, false));
-    let own = db
-        .get(key)
-        .into_iter()
-        .flatten()
-        .filter(move |entry| !zst_vec || !is_vec_capacity_bound(entry))
-        .map(|entry| (entry, true));
+    let own = db.get(key).into_iter().flatten().map(|entry| (entry, true));
     references.chain(own)
-}
-
-fn is_vec_capacity_bound(entry: &JsonProperty) -> bool {
-    entry.tag == "ValidNum" && entry.args == ["$self.len <= $self.buf.inner.cap.0"]
 }
 
 /// Instantiate all applicable rules. Reference obligations and the
@@ -116,13 +132,13 @@ fn is_vec_capacity_bound(entry: &JsonProperty) -> bool {
 pub fn bind_templates<T: Copy, D: Copy, R: Copy, S: Numbers<T, D>>(
     key: &str,
     returned_reference: bool,
-    zst_vec: bool,
+    element_is_zst: bool,
     scope: impl Fn(bool) -> S,
     transparent_path: impl Fn(&[usize]) -> Option<Vec<usize>>,
     mut diagnostic: impl FnMut(String),
 ) -> Vec<Property<T, D, R>> {
     let mut result = Vec::new();
-    for (entry, use_element) in templates(key, returned_reference, zst_vec) {
+    for (entry, use_element) in templates(key, returned_reference, element_is_zst) {
         let scope = scope(use_element);
         match entry.bind(|leaf| {
             instantiate(leaf, &scope, &transparent_path)

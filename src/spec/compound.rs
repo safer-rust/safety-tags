@@ -14,11 +14,11 @@ define_compounds! {
     }
 
     /// A valid pointer (valid for reads/writes): non-null, and dereferenceable
-    /// (in-bounds within a live allocation) — vacuously satisfied for a ZST, where
+    /// (in-bounds within a live allocation) — vacuously satisfied for a zero-byte access, where
     /// non-nullness alone suffices ("every non-null pointer is valid for size-0
     /// accesses"; a null pointer is *never* valid).
     ValidPtr(p: Ptr, T: Ty?, n: Expr = 1) {
-        NonNull(p) && (ZST(T) || Deref(p, T, n))
+        NonNull(p) && (ZST(T) || ValidNum(n == 0) || Deref(p, T, n))
     }
 
     /// A raw pointer meets all requirements for sound `&T`/`&mut T` conversion:

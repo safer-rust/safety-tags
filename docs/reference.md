@@ -52,7 +52,7 @@ intervals directly from Rust syntax trees. For example,
    entries use the same tags and expression syntax.
 2. [bind](../src/bind.rs) matches arguments to signatures and builds conditions.
    [expand](../src/bind/expand.rs) expands compound tags and applies one-way implications
-   such as `Init(p, T, n)` implying `Typed(p, T)`.
+   such as `Init(p, T, n)` implying `Typed(p, T, n)`.
 3. [ir](../src/ir.rs) represents the resulting places, expressions, properties
    and clauses. In `Property<T, D, R>`, the host supplies handles for types,
    definitions and regions. [invariants](../src/bind/invariants.rs) applies invariant
@@ -99,8 +99,15 @@ allocation bounds use the `ValidNum` binder.
 | `Null(p)` | `p.addr() == 0` |
 | `NonNull(p)` | `p.addr() != 0` |
 | `Align(p, T)` | `p.addr() % align_of(T) == 0` |
+| `Align(p, layout.align())` | `p.addr() % layout.align() == 0` |
 | `Size(T, n)` | `size_of(T) == n` |
 | `ValidNum(n <= len)` | `n <= len` |
+
+In function contracts, `Align(p)` infers the pointee type. A type argument
+such as `Align(p, u32)` selects that type’s alignment. A numeric argument
+specifies a byte alignment. For example, `Align(return.unwrap_if_ok(), layout.align())`
+checks the requested alignment on successful allocation. The divisor must
+be provably nonzero.
 
 Tags and inline comparisons can also be mixed in a disjunction, for example
 `#[rapx::requires::any(p.addr() == 0, Align(p, u32))]`. An unconstrained
@@ -141,6 +148,7 @@ combines integer bounds with evidence about writes.
 | Attribute | Meaning |
 | --- | --- |
 | `#[rapx::requires(Init(p, T))]` | The caller must establish initialization. |
+| `#[rapx::hazard(Uninit(T))]` | The operation produces an uninitialized value of type `T`. The type must permit this at the call site. A later write cannot repair an invalid value. |
 | `#[rapx::hazard(ValidString(bytes))]` | Subsequent mutation could invalidate UTF-8. |
 | `#[rapx::ensures(Init(p, T))]` | The function promises initialization on return. |
 
@@ -430,6 +438,7 @@ Separate Kani harnesses check memory predicates with explicitly supplied operand
 | `Alias(p)` | `AliasArgs::check` | Read, copy, ownership transfer or live borrow evidence |
 | `Align(p, T)` | `AlignArgs::check` | Address of `args.p` and positive alignment of `args.t` |
 | `Alive(p)` | `AliveStorageArgs::check` | Dangling and storage facts for `args.p` |
+| `Alive(p, lifetime, n)` | `AliveLifetimeArgs::check_range` | An empty range needs no live storage. Nonempty ranges require both storage and lifetime evidence. |
 | `Alive(p, lifetime)` | `AliveLifetimeArgs::check` | Storage facts and whether the source outlives the requested lifetime |
 | `Allocated(p)` | `AllocatedPointerArgs::check` | Inferred access size in bytes and a provenance-aware `Allocation` query |
 | `Allocated(p, T[, n])` | `AllocatedElementsArgs::check` | Element size, explicit count evaluator and allocation query |
@@ -865,7 +874,7 @@ ZST(T: Ty) -> bool {
 }
 
 ValidPtr(p: Ptr, T: Ty?, n: Expr = 1) -> bool {
-    NonNull(p) && (ZST(T) || Deref(p, T, n))
+    NonNull(p) && (ZST(T) || ValidNum(n == 0) || Deref(p, T, n))
 }
 ```
 
@@ -881,7 +890,7 @@ The following forms are equivalent when `T` is the pointee type of `src`.
 
 All three expand to `NonNull(src) && (ZST(T) || Deref(src, T, 1))`.
 `ZST(T)` expands to `Size(T, 0)`. For a zero-sized type this satisfies the
-disjunction. The pointer must still be non-null.
+disjunction. A zero element count also satisfies it. The pointer must still be non-null.
 
 The macro builds the boolean tree and records positional parameter references
 at compile time. The registry loads those definitions directly. Expressions

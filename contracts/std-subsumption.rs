@@ -16,6 +16,6 @@
 // ============================================================
 
 /// Reading a valid `T` value at `p` entails the type invariant, so
-/// `Init(p, T, n)` also asserts `Typed(p, T)` — but *not* the pointer-validity
+/// `Init(p, T, n)` also asserts `Typed(p, T, n)` — but *not* the pointer-validity
 /// primitives (`NonNull`/`Allocated`/`InBound`), which are orthogonal.
-Init(p: Ptr, T: Ty, n: Expr) { Typed(p, T) }
+Init(p: Ptr, T: Ty, n: Expr) { Typed(p, T, n) }

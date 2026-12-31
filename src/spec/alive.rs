@@ -1,6 +1,6 @@
 use super::Alive;
 use crate::formula::Logic;
-use crate::ir::PropertyArg;
+use crate::ir::{ContractExpr, PropertyArg};
 
 pub enum StorageEvidence<I> {
     Known(bool),
@@ -129,7 +129,13 @@ impl<T, D, R> super::AliveLifetimeArgs<'_, T, D, R> {
     where
         L::Bool: std::ops::Not<Output = L::Bool>,
     {
-        Alive::storage_condition(logic, evidence.storage, evidence.outlives)
+        match self.n {
+            Some(ContractExpr::Const(0)) => Some(logic.truth()),
+            None | Some(ContractExpr::Const(_)) => {
+                Alive::storage_condition(logic, evidence.storage, evidence.outlives)
+            }
+            Some(_) => None, // A symbolic byte count needs check_range_symbolic.
+        }
     }
 }
 
@@ -150,10 +156,41 @@ impl<T, D, R> super::AliveLifetimeArgs<'_, T, D, R> {
         storage: impl FnOnce(&PropertyArg<T, D, R>) -> (bool, Option<bool>),
         outlives: impl FnOnce(&PropertyArg<T, D, R>, &super::LifetimeArg<'_, R>) -> Option<bool>,
     ) -> Option<bool> {
-        let (dangling, live) = storage(self.p);
-        Alive::combine(
-            Alive::check(dangling, live),
-            outlives(self.p, &self.lifetime),
-        )
+        let count = match self.n {
+            Some(ContractExpr::Const(n)) => Some(*n),
+            None => Some(1),
+            Some(_) => None,
+        };
+        self.check_range(count, || {
+            let (dangling, live) = storage(self.p);
+            Alive::combine(
+                Alive::check(dangling, live),
+                outlives(self.p, &self.lifetime),
+            )
+        })
+    }
+}
+
+impl<T, D, R> super::AliveLifetimeArgs<'_, T, D, R> {
+    /// An empty range carries no storage lifetime obligation.
+    pub fn check_range(
+        &self,
+        count: Option<u128>,
+        live: impl FnOnce() -> Option<bool>,
+    ) -> Option<bool> {
+        match count {
+            Some(0) => Some(true),
+            Some(_) => live(),
+            None => live().filter(|valid| *valid),
+        }
+    }
+
+    pub fn check_range_symbolic<L: Logic>(
+        &self,
+        logic: &L,
+        count: &L::Int,
+        live: L::Bool,
+    ) -> L::Bool {
+        logic.equal(count, &logic.zero()) | live
     }
 }

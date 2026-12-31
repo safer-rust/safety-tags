@@ -244,6 +244,9 @@ impl<T: Copy + Display, D: Copy, R: Copy + Display> Property<T, D, R> {
                     (PropertyKind::SubsliceTransmute, [src, dst]) => {
                         format!("SubsliceTransmute([{src}], [{dst}])")
                     }
+                    (PropertyKind::Alive, [ptr, lt, n]) => {
+                        format!("Alive({ptr}, '{}, {n})", lt.trim_start_matches('\''))
+                    }
                     (PropertyKind::Alive, [ptr, lt]) => {
                         format!("Alive({ptr}, '{})", lt.trim_start_matches('\''))
                     }

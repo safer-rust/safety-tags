@@ -49,6 +49,7 @@ In practice, a safety property may correspond to a precondition, an optional pre
 |         | -  | - | option | [ptr::copy()](https://doc.rust-lang.org/std/ptr/fn.copy.html) |
 | III.5  | Unwrap(x, T) | unwrap(x) = T | precond | [Option::unwrap_unchecked()](https://doc.rust-lang.org/std/option/enum.Option.html#method.unwrap_unchecked)  |
 | III.6  | Typed(p, T) | *p $\models$ TypeInvariant(T) | precond | [Rc::from_raw()](https://doc.rust-lang.org/beta/std/rc/struct.Rc.html#method.from_raw) |
+| III.7  | Uninit(T) | T permits an uninitialized value | hazard | [mem::uninitialized()](https://doc.rust-lang.org/std/mem/fn.uninitialized.html) |
 | IV.1  | Owning(p) | ownership(*p) = none | precond | [Box::from_raw()](https://doc.rust-lang.org/std/boxed/struct.Box.html#method.from_raw)  |
 | IV.2  | Alias(p1, p2) | p1 = p2 | hazard | [pointer::as_mut()](https://doc.rust-lang.org/std/primitive.pointer.html#method.as_mut) |
 | IV.3  | Alive(p, l) | lifetime(*p) $\ge$ l | precond | [AtomicPtr::from_ptr()](https://doc.rust-lang.org/std/sync/atomic/struct.AtomicPtr.html#method.from_ptr)  |
@@ -64,7 +65,7 @@ In practice, a safety property may correspond to a precondition, an optional pre
 
 | SP in Rustdoc | Compound SP | Meaning | Usage | Example API |
 |---|---|---|---|---|   
-| [Valid pointer](https://doc.rust-lang.org/nightly/std/ptr/index.html) | ValidPtr(p, T, len) | NonNull(p) && (ZST(T) \|\| Deref(p, T, len) ) | precond | [ptr::read<T>()](https://doc.rust-lang.org/nightly/std/ptr/fn.read.html)  |
+| [Valid pointer](https://doc.rust-lang.org/nightly/std/ptr/index.html) | ValidPtr(p, T, len) | NonNull(p) && (ZST(T) \|\| len == 0 \|\| Deref(p, T, len) ) | precond | [ptr::read<T>()](https://doc.rust-lang.org/nightly/std/ptr/fn.read.html)  |
 | Dereferenceable | Deref(p, T, len) | Allocated(p, T, len, *) && InBound(p, T, len) | precond | only used to define valid pointers |
 | Valid pointer to reference conversion | Ptr2Ref(p, T) | Init(p, T, 1) && ValidPtr(p, T, 1) && Align(p, T) && Alias(p, ret) | precond, hazard | [NonNull::as_ref()](https://doc.rust-lang.org/nightly/std/ptr/struct.NonNull.html#method.as_ref) |
 | Valid pointer to `MaybeUninit` reference | Ptr2RefUninit(p, T) | Typed(p, T) && ValidPtr(p, T, 1) && Align(p, T) && Alias(p, ret) | precond, hazard | [NonNull::as_uninit_ref()](https://doc.rust-lang.org/nightly/std/ptr/struct.NonNull.html#method.as_uninit_ref) |
@@ -204,7 +205,7 @@ $$\text{mem}(p+len, p+len+1) = \text{'}\backslash 0\text{'}$$
 Example APIs: [CStr::from_bytes_with_nul_unchecked()](https://doc.rust-lang.org/std/ffi/struct.CStr.html#method.from_bytes_with_nul_unchecked), [CStr::from_ptr()](https://doc.rust-lang.org/std/ffi/struct.CStr.html#method.from_ptr)
 
 #### 3.3.3 Initialization
-A safety property may require a range of memory pointed by a pointer `p` to be initialized. **Init(p, T, len) implies Typed(p, T)** — the memory must not only be of type `T` (type invariant), but also contain bit patterns that represent valid values of `T`. In contrast, a `MaybeUninit<T>` may satisfy Typed(p, T) yet fail Init(p, T, len) because its content is not yet initialized. In other words, Init is a strictly stronger condition than Typed: Typed requires only the *type invariant*, while Init additionally requires the memory content to be *valid for T*.
+A safety property may require a range of memory pointed by a pointer `p` to be initialized. **Init(p, T, len) implies Typed(p, T, len)**. An empty range implies nothing about the first element. For each element in the range, the memory must not only be of type `T` (type invariant), but also contain bit patterns that represent valid values of `T`. In contrast, a `MaybeUninit<T>` may satisfy Typed(p, T) yet fail Init(p, T, len) because its content is not yet initialized. In other words, Init is a strictly stronger condition than Typed: Typed requires only the *type invariant*, while Init additionally requires the memory content to be *valid for T*.
 
 `Init(p, T, len)` concerns only the memory **content**. It does **not** subsume the pointer-validity primitives — non-nullness, allocation liveness, and in-boundsness are orthogonal (`NonNull`, `Allocated`, `InBound`) and must be stated separately when an operation dereferences the pointer. For example, the pointer-to-reference compound `Ptr2Ref(p, T)` (§2.2) requires `Init(p, T, 1) ∧ NonNull(p) ∧ ValidPtr(p, T, 1) ∧ Align(p, T) ∧ Alias(p)`.
 
@@ -237,6 +238,10 @@ $$*p \models \text{TypeInvariant}(T) \quad \text{i.e.} \quad \text{typeof}(*p) =
 Note that this may also concern the memory space ahead of p.
 
 Example APIs: [Rc::from_raw()](https://doc.rust-lang.org/beta/std/rc/struct.Rc.html#method.from_raw), [Arc::from_raw()](https://doc.rust-lang.org/beta/std/sync/struct.Arc.html#method.from_raw), [Weak::from_raw()](https://doc.rust-lang.org/beta/std/sync/struct.Weak.html#method.from_raw),[Thread::from_raw()](https://doc.rust-lang.org/beta/std/thread/struct.Thread.html#method.from_raw)
+
+#### 3.3.6 Uninit
+
+The `Uninit(T)` hazard of `mem::uninitialized::<T>()` concerns the validity of a value at the moment it is produced. It is discharged only if `T` permits uninitialized data, as `MaybeUninit<u32>` does. A later write can establish `Init` for storage but cannot retroactively validate a previously produced `u32`.
 
 ### 3.4 Alias
 This category relates to the core mechanism of Rust which aims to avoid shared mutable aliases and achieve automated memory deallocation. 

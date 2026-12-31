@@ -502,10 +502,9 @@
   ],
   "core::mem::uninitialized": [
     {
-      "tag": "ValidNum",
-      "args": [
-        "0 == 0"
-      ]
+      "tag": "Uninit",
+      "kind": "hazard",
+      "args": ["T"]
     }
   ],
   "core::mem::transmute_copy": [
@@ -1294,25 +1293,25 @@
   "core::intrinsics::simd::simd_extract": [
     {
       "tag": "ValidNum",
-      "args": ["Arg_1 * size_of(U) < size_of(T)"]
+      "args": ["Arg_1 < len(Arg_0)"]
     }
   ],
   "core::intrinsics::simd::simd_extract_dyn": [
     {
       "tag": "ValidNum",
-      "args": ["Arg_1 * size_of(U) < size_of(T)"]
+      "args": ["Arg_1 < len(Arg_0)"]
     }
   ],
   "core::intrinsics::simd::simd_insert": [
     {
       "tag": "ValidNum",
-      "args": ["Arg_1 * size_of(U) < size_of(T)"]
+      "args": ["Arg_1 < len(Arg_0)"]
     }
   ],
   "core::intrinsics::simd::simd_insert_dyn": [
     {
       "tag": "ValidNum",
-      "args": ["Arg_1 * size_of(U) < size_of(T)"]
+      "args": ["Arg_1 < len(Arg_0)"]
     }
   ],
   "core::intrinsics::simd::simd_and": [
@@ -4624,7 +4623,8 @@
       "tag": "Alive",
       "args": [
         "data",
-        "'a"
+        "'a",
+        "size_of(T) * len"
       ]
     },
     {
@@ -4675,7 +4675,8 @@
       "tag": "Alive",
       "args": [
         "data",
-        "'a"
+        "'a",
+        "size_of(T) * len"
       ]
     },
     {
