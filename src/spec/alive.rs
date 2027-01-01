@@ -105,10 +105,10 @@ impl Alive {
     }
 }
 
-impl<T, D, R> super::AliveStorageArgs<'_, T, D, R> {
+impl super::Alive {
     /// Checked at use. An explicit lifetime adds an independent obligation.
-    pub fn check_symbolic<L: Logic>(
-        &self,
+    pub fn check_symbolic_storage<'a, T, D, R, L: Logic>(
+        _args: &super::AliveStorageArgs<'a, T, D, R>,
         logic: &L,
         evidence: AliveStorageEvidence<L::Int>,
     ) -> Option<L::Bool>
@@ -119,17 +119,17 @@ impl<T, D, R> super::AliveStorageArgs<'_, T, D, R> {
     }
 }
 
-impl<T, D, R> super::AliveLifetimeArgs<'_, T, D, R> {
+impl super::Alive {
     /// Checked at use. An explicit lifetime adds an independent obligation.
-    pub fn check_symbolic<L: Logic>(
-        &self,
+    pub fn check_symbolic_lifetime<'a, T, D, R, L: Logic>(
+        args: &super::AliveLifetimeArgs<'a, T, D, R>,
         logic: &L,
         evidence: AliveLifetimeEvidence<L::Int>,
     ) -> Option<L::Bool>
     where
         L::Bool: std::ops::Not<Output = L::Bool>,
     {
-        match self.n {
+        match args.n {
             Some(ContractExpr::Const(0)) => Some(logic.truth()),
             None | Some(ContractExpr::Const(_)) => {
                 Alive::storage_condition(logic, evidence.storage, evidence.outlives)
@@ -139,42 +139,42 @@ impl<T, D, R> super::AliveLifetimeArgs<'_, T, D, R> {
     }
 }
 
-impl<T, D, R> super::AliveStorageArgs<'_, T, D, R> {
+impl super::Alive {
     /// Return the dangling flag and optional storage liveness for this pointer.
-    pub fn check(
-        &self,
+    pub fn check_bound_storage<'a, T, D, R>(
+        args: &super::AliveStorageArgs<'a, T, D, R>,
         storage: impl FnOnce(&PropertyArg<T, D, R>) -> (bool, Option<bool>),
     ) -> Option<bool> {
-        let (dangling, live) = storage(self.p);
+        let (dangling, live) = storage(args.p);
         Alive::check(dangling, live)
     }
 }
 
-impl<T, D, R> super::AliveLifetimeArgs<'_, T, D, R> {
-    pub fn check(
-        &self,
+impl super::Alive {
+    pub fn check_bound_lifetime<'a, T, D, R>(
+        args: &super::AliveLifetimeArgs<'a, T, D, R>,
         storage: impl FnOnce(&PropertyArg<T, D, R>) -> (bool, Option<bool>),
         outlives: impl FnOnce(&PropertyArg<T, D, R>, &super::LifetimeArg<'_, R>) -> Option<bool>,
     ) -> Option<bool> {
-        let count = match self.n {
+        let count = match args.n {
             Some(ContractExpr::Const(n)) => Some(*n),
             None => Some(1),
             Some(_) => None,
         };
-        self.check_range(count, || {
-            let (dangling, live) = storage(self.p);
+        Alive::check_range(args, count, || {
+            let (dangling, live) = storage(args.p);
             Alive::combine(
                 Alive::check(dangling, live),
-                outlives(self.p, &self.lifetime),
+                outlives(args.p, &args.lifetime),
             )
         })
     }
 }
 
-impl<T, D, R> super::AliveLifetimeArgs<'_, T, D, R> {
+impl super::Alive {
     /// An empty range carries no storage lifetime obligation.
-    pub fn check_range(
-        &self,
+    pub fn check_range<'a, T, D, R>(
+        _args: &super::AliveLifetimeArgs<'a, T, D, R>,
         count: Option<u128>,
         live: impl FnOnce() -> Option<bool>,
     ) -> Option<bool> {
@@ -184,9 +184,11 @@ impl<T, D, R> super::AliveLifetimeArgs<'_, T, D, R> {
             None => live().filter(|valid| *valid),
         }
     }
+}
 
-    pub fn check_range_symbolic<L: Logic>(
-        &self,
+impl super::Alive {
+    pub fn check_range_symbolic<'a, T, D, R, L: Logic>(
+        _args: &super::AliveLifetimeArgs<'a, T, D, R>,
         logic: &L,
         count: &L::Int,
         live: L::Bool,

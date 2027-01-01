@@ -140,24 +140,24 @@ impl Initialized {
     }
 }
 
-impl<T, D, R> super::InitPointerArgs<'_, T, D, R> {
+impl super::Init {
     /// Resolve the prefix and inferred number of elements in the same unit.
-    pub fn check(
-        &self,
+    pub fn check_bound_pointer<'a, T, D, R>(
+        args: &super::InitPointerArgs<'a, T, D, R>,
         query: impl FnOnce(&PropertyArg<T, D, R>) -> Option<(Initialized, u64)>,
     ) -> Option<bool> {
-        let (prefix, count) = query(self.p)?;
+        let (prefix, count) = query(args.p)?;
         Some(prefix.covers(count))
     }
 }
 
-impl<T, D, R> super::InitElementsArgs<'_, T, D, R> {
-    pub fn check(
-        &self,
+impl super::Init {
+    pub fn check_bound_elements<'a, T, D, R>(
+        args: &super::InitElementsArgs<'a, T, D, R>,
         count: impl FnOnce(&ContractExpr<T, D>) -> Option<u64>,
         query: impl FnOnce(&PropertyArg<T, D, R>, &T) -> Option<Initialized>,
     ) -> Option<bool> {
-        let n = crate::intrinsic::count(self.n, self.n_default, count)?;
-        Some(query(self.p, &self.t)?.covers(n))
+        let n = crate::intrinsic::count(args.n, args.n_default, count)?;
+        Some(query(args.p, &args.t)?.covers(n))
     }
 }

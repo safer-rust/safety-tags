@@ -21,16 +21,16 @@ impl IndicesInBound {
     }
 }
 
-impl<T, D, R> super::IndicesInBoundArgs<'_, T, D, R> {
+impl super::IndicesInBound {
     /// Resolve all selections. An incomplete list must return None.
-    pub fn check(
-        &self,
+    pub fn check_bound<'a, T, D, R>(
+        args: &super::IndicesInBoundArgs<'a, T, D, R>,
         indices: impl FnOnce(&PropertyArg<T, D, R>) -> Option<Vec<SliceSelection<usize>>>,
         len: impl FnOnce(&ContractExpr<T, D>) -> Option<usize>,
     ) -> Option<bool> {
         Some(IndicesInBound::check(
-            &indices(self.indices)?,
-            len(self.len)?,
+            &indices(args.indices)?,
+            len(args.len)?,
         ))
     }
 }

@@ -1,3 +1,4 @@
+use safety_tags::spec;
 use safety_tags::{
     PropertyKind,
     ir::{ContractExpr, NumericPredicate, Property, PropertyArg, RelOp},
@@ -63,7 +64,7 @@ fn address_and_layout_checks_preserve_unknowns() {
     let check = |evidence| {
         let mut value = Some(evidence);
         layout.check(|request| match request {
-            CheckRequest::NoPadding(args) => args.check(value.take()?),
+            CheckRequest::NoPadding(args) => spec::NoPadding::check_bound(&args, value.take()?),
             _ => None,
         })
     };
@@ -129,8 +130,12 @@ fn string_requests_use_declared_length_and_nul_mode() {
                 _ => None,
             };
             match request {
-                CheckRequest::ValidCString(args) => args.check_bytes(bytes, length),
-                CheckRequest::ValidString(args) => args.check_bytes(bytes, length),
+                CheckRequest::ValidCString(args) => {
+                    spec::ValidCString::check_bound(&args, bytes, length)
+                }
+                CheckRequest::ValidString(args) => {
+                    spec::ValidString::check_bound(&args, bytes, length)
+                }
                 _ => None,
             }
         })
@@ -172,7 +177,7 @@ fn numeric_requests_keep_comparisons_and_missing_operands() {
                 rhs: 4,
                 exclusive_end,
             });
-            args.check(|_| pairs.next())
+            spec::ValidNum::check_bound(&args, |_| pairs.next())
         })
     };
     assert_eq!(check(false, 2), Some(false));
@@ -185,9 +190,9 @@ fn partial_checks_preserve_unknown_state() {
     use safety_tags::spec::Contains;
     let check = |kind, args, known| {
         Prop::new_atom(kind, args).check(|request| match request {
-            CheckRequest::Opened(a) => a.check(|_| (false, known)),
-            CheckRequest::Pinned(a) => a.check(|_| (false, known)),
-            CheckRequest::NonVolatile(a) => a.check(|_| known),
+            CheckRequest::Opened(a) => spec::Opened::check_bound(&a, |_| (false, known)),
+            CheckRequest::Pinned(a) => spec::Pinned::check_bound(&a, |_| (false, known)),
+            CheckRequest::NonVolatile(a) => spec::NonVolatile::check_bound(&a, |_| known),
             _ => panic!("unexpected form"),
         })
     };
@@ -215,8 +220,10 @@ fn partial_checks_preserve_unknown_state() {
         let prop = Prop::new_atom(kind, vec![Arg::Ty(1)]);
         assert_eq!(
             prop.check(|request| match request {
-                CheckRequest::AtomicUpdate(a) => a.check(Contains::Maybe, true, false),
-                CheckRequest::NoInternalMut(a) => Some(a.check(false, true)),
+                CheckRequest::AtomicUpdate(a) =>
+                    spec::AtomicUpdate::check_bound(&a, Contains::Maybe, true, false),
+                CheckRequest::NoInternalMut(a) =>
+                    Some(spec::NoInternalMut::check_bound(&a, false, true)),
                 _ => panic!("unexpected form"),
             }),
             expected
@@ -229,15 +236,15 @@ fn structural_checks_resolve_the_declared_type_and_exclusions() {
     use safety_tags::spec::Contains;
     let check = |kind, args| {
         Prop::new_atom(kind, args).check(|request| match request {
-            CheckRequest::ContainNoType(a) => a.check(|t, names| {
+            CheckRequest::ContainNoType(a) => spec::ContainNoType::check_bound(&a, |t, names| {
                 assert_eq!((*t, names), (7, &["Rc", "Cell"][..]));
                 Contains::Yes
             }),
-            CheckRequest::NoRawPtr(a) => a.check(|t| {
+            CheckRequest::NoRawPtr(a) => spec::NoRawPtr::check_bound(&a, |t| {
                 assert_eq!(*t, 7);
                 Contains::No
             }),
-            CheckRequest::RefSend(a) => a.check(|t| {
+            CheckRequest::RefSend(a) => spec::RefSend::check_bound(&a, |t| {
                 assert_eq!(*t, 7);
                 Contains::Maybe
             }),
@@ -278,14 +285,15 @@ fn bound_scalar_checks_receive_the_declared_operands() {
     ] {
         let property = Prop::new_atom(kind, args);
         let verdict = match CheckRequest::from_property(&property).unwrap() {
-            CheckRequest::Align(a) => a.check(address, |t| Some((*t).into())),
-            CheckRequest::Null(a) => a.check(address),
-            CheckRequest::NonNull(a) => a.check(address),
-            CheckRequest::Unwrap(a) => a.check(
+            CheckRequest::Align(a) => spec::Align::check_bound(&a, address, |t| Some((*t).into())),
+            CheckRequest::Null(a) => spec::Null::check_bound(&a, address),
+            CheckRequest::NonNull(a) => spec::NonNull::check_bound(&a, address),
+            CheckRequest::Unwrap(a) => spec::Unwrap::check_bound(
+                &a,
                 |p| address(p).map(i128::from),
                 |name| (name == "Custom").then_some(5),
             ),
-            CheckRequest::Unreachable(a) => Some(a.check()),
+            CheckRequest::Unreachable(a) => Some(spec::Unreachable::check_bound(&a)),
             _ => panic!("unexpected form"),
         };
         assert_eq!(verdict, Some(expected));
@@ -300,23 +308,28 @@ fn bound_memory_checks_distinguish_storage_lifetime_and_coverage() {
     };
     let check = |kind, args| {
         Prop::new_atom(kind, args).check(|request| match request {
-            CheckRequest::Alive(AliveArgs::Storage(a)) => a.check(|_| (false, Some(true))),
+            CheckRequest::Alive(AliveArgs::Storage(a)) => {
+                spec::Alive::check_bound_storage(&a, |_| (false, Some(true)))
+            }
             CheckRequest::Alive(AliveArgs::Lifetime(a)) if a.n.is_some() => {
-                a.check(|_| (true, Some(false)), |_, _| None)
+                spec::Alive::check_bound_lifetime(&a, |_| (true, Some(false)), |_, _| None)
             }
             CheckRequest::Alive(AliveArgs::Lifetime(a)) => {
-                a.check(|_| (false, Some(true)), |_, _| None)
+                spec::Alive::check_bound_lifetime(&a, |_| (false, Some(true)), |_, _| None)
             }
-            CheckRequest::Allocated(AllocatedArgs::Pointer(a)) => a.check(
-                |_| Some(4),
-                |_| {
-                    Some(Allocation::Region {
-                        size_bytes: 8,
-                        offset_bytes: 4,
-                    })
-                },
-            ),
-            CheckRequest::Init(InitArgs::Pointer(a)) => a.check(|_| {
+            CheckRequest::Allocated(AllocatedArgs::Pointer(a)) => {
+                spec::Allocated::check_bound_pointer(
+                    &a,
+                    |_| Some(4),
+                    |_| {
+                        Some(Allocation::Region {
+                            size_bytes: 8,
+                            offset_bytes: 4,
+                        })
+                    },
+                )
+            }
+            CheckRequest::Init(InitArgs::Pointer(a)) => spec::Init::check_bound_pointer(&a, |_| {
                 Some((
                     Initialized {
                         live: true,
@@ -327,7 +340,7 @@ fn bound_memory_checks_distinguish_storage_lifetime_and_coverage() {
                     4,
                 ))
             }),
-            CheckRequest::SliceOffset(a) => a.check(|_| None),
+            CheckRequest::SliceOffset(a) => spec::SliceOffset::check_bound(&a, |_| None),
             _ => panic!("unexpected form"),
         })
     };
@@ -373,24 +386,30 @@ fn bound_overlap_checks_use_the_selected_extent() {
     let check = |kind, args| {
         Prop::new_atom(kind, args).check(|request| match request {
             CheckRequest::NonOverlap(NonOverlapArgs::Pointers(a)) => {
-                a.check(|p| Some((address(p)?, 1)))
+                spec::NonOverlap::check_bound_pointers(&a, |p| Some((address(p)?, 1)))
             }
-            CheckRequest::NonOverlap(NonOverlapArgs::TypedPointers(a)) => a.check(address, size),
+            CheckRequest::NonOverlap(NonOverlapArgs::TypedPointers(a)) => {
+                spec::NonOverlap::check_bound_typed_pointers(&a, address, size)
+            }
             CheckRequest::NonOverlap(NonOverlapArgs::Elements(a)) => {
-                a.check(address, size, |e| match e {
+                spec::NonOverlap::check_bound_elements(&a, address, size, |e| match e {
                     ContractExpr::Const(n) => u64::try_from(*n).ok(),
                     _ => None,
                 })
             }
             CheckRequest::NonOverlap(NonOverlapArgs::Indices(a)) => {
-                a.check(|_| Some(NonOverlapIndicesEvidence::Indices(ranges())))
+                spec::NonOverlap::check_bound_indices(&a, |_| {
+                    Some(NonOverlapIndicesEvidence::Indices(ranges()))
+                })
             }
-            CheckRequest::IndicesDisjoint(a) => {
-                a.check(|p| ranges().into_iter().nth(address(p)? as usize))
-            }
-            CheckRequest::IndicesInBound(a) => {
-                a.check(|_| Some(vec![SliceSelection::Element(2)]), |_| Some(2))
-            }
+            CheckRequest::IndicesDisjoint(a) => spec::IndicesDisjoint::check_bound(&a, |p| {
+                ranges().into_iter().nth(address(p)? as usize)
+            }),
+            CheckRequest::IndicesInBound(a) => spec::IndicesInBound::check_bound(
+                &a,
+                |_| Some(vec![SliceSelection::Element(2)]),
+                |_| Some(2),
+            ),
             _ => panic!("unexpected form"),
         })
     };

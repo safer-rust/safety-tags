@@ -112,39 +112,39 @@ impl<I, B> AllocatedEvidence<I, B> {
     }
 }
 
-impl<T, D, R> super::AllocatedPointerArgs<'_, T, D, R> {
+impl super::Allocated {
     /// Resolve the inferred byte extent and the allocation containing the pointer.
-    pub fn check(
-        &self,
+    pub fn check_bound_pointer<'a, T, D, R>(
+        args: &super::AllocatedPointerArgs<'a, T, D, R>,
         bytes: impl FnOnce(&PropertyArg<T, D, R>) -> Option<u64>,
         allocation: impl FnOnce(&PropertyArg<T, D, R>) -> Option<Allocation>,
     ) -> Option<bool> {
-        Allocated::check_bytes(self.p, bytes(self.p)?, allocation)
+        Allocated::check_bytes(args.p, bytes(args.p)?, allocation)
     }
 }
 
-impl<T, D, R> super::AllocatedElementsArgs<'_, T, D, R> {
+impl super::Allocated {
     /// A missing count uses the declared default. An unresolved expression stays unknown.
-    pub fn check(
-        &self,
+    pub fn check_bound_elements<'a, T, D, R>(
+        args: &super::AllocatedElementsArgs<'a, T, D, R>,
         size: impl FnOnce(&T) -> Option<u64>,
         count: impl FnOnce(&ContractExpr<T, D>) -> Option<u64>,
         allocation: impl FnOnce(&PropertyArg<T, D, R>) -> Option<Allocation>,
     ) -> Option<bool> {
-        let n = crate::intrinsic::count(self.n, self.n_default, count)?;
-        Allocated::check_elements(self.p, size(&self.t)?, n, allocation)
+        let n = crate::intrinsic::count(args.n, args.n_default, count)?;
+        Allocated::check_elements(args.p, size(&args.t)?, n, allocation)
     }
 }
 
-impl<T, D, R> super::AllocatedAllocatorArgs<'_, T, D, R> {
+impl super::Allocated {
     /// A missing count uses the declared default. An unresolved expression stays unknown.
-    pub fn check(
-        &self,
+    pub fn check_bound_allocator<'a, T, D, R>(
+        args: &super::AllocatedAllocatorArgs<'a, T, D, R>,
         size: impl FnOnce(&T) -> Option<u64>,
         count: impl FnOnce(&ContractExpr<T, D>) -> Option<u64>,
         allocation: impl FnOnce(&PropertyArg<T, D, R>, &str) -> Option<Allocation>,
     ) -> Option<bool> {
-        let n = crate::intrinsic::count(self.n, self.n_default, count)?;
-        Allocated::check_elements(self.p, size(&self.t)?, n, |p| allocation(p, self.allocator))
+        let n = crate::intrinsic::count(args.n, args.n_default, count)?;
+        Allocated::check_elements(args.p, size(&args.t)?, n, |p| allocation(p, args.allocator))
     }
 }

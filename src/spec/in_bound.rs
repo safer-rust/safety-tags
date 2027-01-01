@@ -136,48 +136,48 @@ impl InBound {
     }
 }
 
-impl<T, D, R> super::InBoundPointerArgs<'_, T, D, R> {
+impl super::InBound {
     /// Resolve the inferred movement in bytes and its direction.
-    pub fn check(
-        &self,
+    pub fn check_bound_pointer<'a, T, D, R>(
+        args: &super::InBoundPointerArgs<'a, T, D, R>,
         backward: bool,
         extent: impl FnOnce(&PropertyArg<T, D, R>) -> Option<u64>,
         allocation: impl FnOnce(&PropertyArg<T, D, R>) -> Option<Allocation>,
     ) -> Option<bool> {
         Some(InBound::movement(
-            allocation(self.p)?,
-            extent(self.p)?,
+            allocation(args.p)?,
+            extent(args.p)?,
             backward,
         ))
     }
 }
 
-impl<T, D, R> super::InBoundTypedPointerArgs<'_, T, D, R> {
+impl super::InBound {
     /// Supply the magnitude of the element count and the direction separately.
-    pub fn check(
-        &self,
+    pub fn check_bound_typed_pointer<'a, T, D, R>(
+        args: &super::InBoundTypedPointerArgs<'a, T, D, R>,
         backward: bool,
         size: impl FnOnce(&T) -> Option<u64>,
         count: impl FnOnce(&ContractExpr<T, D>) -> Option<u64>,
         allocation: impl FnOnce(&PropertyArg<T, D, R>) -> Option<Allocation>,
     ) -> Option<bool> {
-        let count = crate::intrinsic::count(self.count, self.count_default, count)?;
-        let Some(bytes) = count.checked_mul(size(&self.t)?) else {
+        let count = crate::intrinsic::count(args.count, args.count_default, count)?;
+        let Some(bytes) = count.checked_mul(size(&args.t)?) else {
             return Some(false);
         };
-        Some(InBound::movement(allocation(self.p)?, bytes, backward))
+        Some(InBound::movement(allocation(args.p)?, bytes, backward))
     }
 }
 
-impl<T, D, R> super::InBoundSliceArgs<'_, T, D, R> {
-    pub fn check(
-        &self,
+impl super::InBound {
+    pub fn check_bound_slice<'a, T, D, R>(
+        args: &super::InBoundSliceArgs<'a, T, D, R>,
         len: impl FnOnce(&ContractExpr<T, D>) -> Option<usize>,
         selection: impl FnOnce(&ContractExpr<T, D>) -> Option<SliceSelection<usize>>,
     ) -> Option<bool> {
         Some(InBound::check_selection(
-            &selection(self.index)?,
-            len(self.slice)?,
+            &selection(args.index)?,
+            len(args.slice)?,
         ))
     }
 }

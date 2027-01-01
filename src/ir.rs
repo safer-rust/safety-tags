@@ -567,7 +567,7 @@ impl<T: Copy, D: Copy, R: Copy> Property<T, D, R> {
 
     /// Extract the result, slice and index without discarding field projections.
     pub fn slice_offset_operands(&self) -> Option<(PlaceBase, PlaceBase, SliceOffsetIndex)> {
-        let args = crate::spec::SliceOffsetArgs::from_property(self)?;
+        let args = crate::spec::SliceOffset::from_property(self)?;
         let index = match args.index.expr()? {
             ContractExpr::Const(value) => SliceOffsetIndex::Literal(*value),
             expr => SliceOffsetIndex::Place(expr.direct_base()?),

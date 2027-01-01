@@ -333,7 +333,7 @@ fn character_contracts_cover_the_documented_boundaries() {
             let CheckRequest::ValidNum(args) = request else {
                 return None;
             };
-            args.check(|pred| {
+            spec::ValidNum::check_bound(&args, |pred| {
                 Some(ComparisonOperands {
                     lhs: resolve(&pred.lhs)?,
                     rhs: resolve(&pred.rhs)?,

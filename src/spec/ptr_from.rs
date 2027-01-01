@@ -26,10 +26,13 @@ pub struct PtrFromEvidence {
     pub reconstructs_owner: bool,
 }
 
-impl<T: Copy + Eq, D, R> super::PtrFromArgs<'_, T, D, R> {
-    super::helpers::symbolic_check!(PtrFromEvidence);
+super::helpers::symbolic_check!(PtrFrom, PtrFromArgs, check_symbolic, check_bound, PtrFromEvidence, T: Copy + Eq, D, R);
 
-    pub fn check(&self, evidence: PtrFromEvidence) -> Option<bool> {
+impl super::PtrFrom {
+    pub fn check_bound<'a, T: Copy + Eq, D, R>(
+        _args: &super::PtrFromArgs<'a, T, D, R>,
+        evidence: PtrFromEvidence,
+    ) -> Option<bool> {
         Some(PtrFrom::check(evidence.matching_shares, || {
             evidence.reconstructs_owner
         }))

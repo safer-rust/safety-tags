@@ -131,10 +131,10 @@ impl NonOverlap {
     }
 }
 
-impl<T, D, R> super::NonOverlapIndicesArgs<'_, T, D, R> {
+impl super::NonOverlap {
     /// Checked when the host resolves all members or both pointer extents.
-    pub fn check_symbolic<L: Logic>(
-        &self,
+    pub fn check_symbolic_indices<'a, T, D, R, L: Logic>(
+        _args: &super::NonOverlapIndicesArgs<'a, T, D, R>,
         logic: &L,
         evidence: NonOverlapIndicesEvidence<L::Int>,
     ) -> Option<L::Bool>
@@ -152,10 +152,10 @@ impl<T, D, R> super::NonOverlapIndicesArgs<'_, T, D, R> {
     }
 }
 
-impl<T, D, R> super::NonOverlapIndicesArgs<'_, T, D, R> {
+impl super::NonOverlap {
     /// Check every pair of normalized indices or reference byte ranges.
-    pub fn check(
-        &self,
+    pub fn check_bound_indices<'a, T, D, R>(
+        args: &super::NonOverlapIndicesArgs<'a, T, D, R>,
         resolve: impl FnOnce(&PropertyArg<T, D, R>) -> Option<NonOverlapIndicesEvidence<usize>>,
     ) -> Option<bool> {
         fn all<A>(v: &[A], ok: impl Fn(&A, &A) -> bool) -> bool {
@@ -163,7 +163,7 @@ impl<T, D, R> super::NonOverlapIndicesArgs<'_, T, D, R> {
                 .enumerate()
                 .all(|(i, a)| v[i + 1..].iter().all(|b| ok(a, b)))
         }
-        Some(match resolve(self.indices)? {
+        Some(match resolve(args.indices)? {
             NonOverlapIndicesEvidence::Indices(v) => all(&v, IndicesDisjoint::check),
             NonOverlapIndicesEvidence::References(v) => all(&v, |a, b| {
                 NonOverlap::check_bytes(a.0 as u64, a.1 as u64, b.0 as u64, b.1 as u64)
@@ -171,44 +171,44 @@ impl<T, D, R> super::NonOverlapIndicesArgs<'_, T, D, R> {
         })
     }
 }
-impl<T, D, R> super::NonOverlapPointersArgs<'_, T, D, R> {
+impl super::NonOverlap {
     /// Resolve each pointer to its address and inferred byte extent.
-    pub fn check(
-        &self,
+    pub fn check_bound_pointers<'a, T, D, R>(
+        args: &super::NonOverlapPointersArgs<'a, T, D, R>,
         mut region: impl FnMut(&PropertyArg<T, D, R>) -> Option<(u64, u64)>,
     ) -> Option<bool> {
-        let (a, n) = region(self.left)?;
-        let (b, m) = region(self.right)?;
+        let (a, n) = region(args.left)?;
+        let (b, m) = region(args.right)?;
         Some(NonOverlap::check_bytes(a, n, b, m))
     }
 }
-impl<T, D, R> super::NonOverlapTypedPointersArgs<'_, T, D, R> {
-    pub fn check(
-        &self,
+impl super::NonOverlap {
+    pub fn check_bound_typed_pointers<'a, T, D, R>(
+        args: &super::NonOverlapTypedPointersArgs<'a, T, D, R>,
         mut address: impl FnMut(&PropertyArg<T, D, R>) -> Option<u64>,
         size: impl FnOnce(&T) -> Option<u64>,
     ) -> Option<bool> {
-        let n = size(&self.t)?;
+        let n = size(&args.t)?;
         Some(NonOverlap::check_bytes(
-            address(self.left)?,
+            address(args.left)?,
             n,
-            address(self.right)?,
+            address(args.right)?,
             n,
         ))
     }
 }
-impl<T, D, R> super::NonOverlapElementsArgs<'_, T, D, R> {
-    pub fn check(
-        &self,
+impl super::NonOverlap {
+    pub fn check_bound_elements<'a, T, D, R>(
+        args: &super::NonOverlapElementsArgs<'a, T, D, R>,
         mut address: impl FnMut(&PropertyArg<T, D, R>) -> Option<u64>,
         size: impl FnOnce(&T) -> Option<u64>,
         count: impl FnOnce(&ContractExpr<T, D>) -> Option<u64>,
     ) -> Option<bool> {
-        let n = size(&self.t)?.checked_mul(count(self.n)?)?;
+        let n = size(&args.t)?.checked_mul(count(args.n)?)?;
         Some(NonOverlap::check_bytes(
-            address(self.left)?,
+            address(args.left)?,
             n,
-            address(self.right)?,
+            address(args.right)?,
             n,
         ))
     }

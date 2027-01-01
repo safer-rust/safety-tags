@@ -285,18 +285,24 @@ impl Typed {
     }
 }
 
-impl<T: Copy + Eq, D, R> super::TypedPointerArgs<'_, T, D, R> {
-    super::helpers::symbolic_check!(TypedEvidence<'_, T>);
+super::helpers::symbolic_check!(Typed, TypedPointerArgs, check_symbolic_pointer, check_bound_pointer, TypedEvidence<'_, T>, T: Copy + Eq, D, R);
 
-    pub fn check(&self, evidence: TypedEvidence<'_, T>) -> Option<bool> {
+impl super::Typed {
+    pub fn check_bound_pointer<'a, T: Copy + Eq, D, R>(
+        _args: &super::TypedPointerArgs<'a, T, D, R>,
+        evidence: TypedEvidence<'_, T>,
+    ) -> Option<bool> {
         Typed::check(evidence)
     }
 }
 
-impl<T: Copy + Eq, D, R> super::TypedElementsArgs<'_, T, D, R> {
-    super::helpers::symbolic_check!(TypedEvidence<'_, T>);
+super::helpers::symbolic_check!(Typed, TypedElementsArgs, check_symbolic_elements, check_bound_elements, TypedEvidence<'_, T>, T: Copy + Eq, D, R);
 
-    pub fn check(&self, evidence: TypedEvidence<'_, T>) -> Option<bool> {
+impl super::Typed {
+    pub fn check_bound_elements<'a, T: Copy + Eq, D, R>(
+        _args: &super::TypedElementsArgs<'a, T, D, R>,
+        evidence: TypedEvidence<'_, T>,
+    ) -> Option<bool> {
         Typed::check(evidence)
     }
 }

@@ -26,11 +26,11 @@ impl ValidSimdMask {
     }
 }
 
-impl<T, D, R> super::ValidSimdMaskArgs<'_, T, D, R> {
-    pub fn check<I: Copy + Eq + From<bool> + std::ops::Not<Output = I>>(
-        &self,
+impl super::ValidSimdMask {
+    pub fn check_bound<'a, T, D, R, I: Copy + Eq + From<bool> + std::ops::Not<Output = I>>(
+        args: &super::ValidSimdMaskArgs<'a, T, D, R>,
         lanes: impl FnOnce(&PropertyArg<T, D, R>) -> Option<Vec<I>>,
     ) -> Option<bool> {
-        Some(ValidSimdMask::check(&lanes(self.mask)?))
+        Some(ValidSimdMask::check(&lanes(args.mask)?))
     }
 }

@@ -41,10 +41,13 @@ pub enum NoPaddingEvidence {
     },
 }
 
-impl<T: Copy + Eq, D, R> super::NoPaddingArgs<'_, T, D, R> {
-    super::helpers::symbolic_check!(NoPaddingEvidence);
+super::helpers::symbolic_check!(NoPadding, NoPaddingArgs, check_symbolic, check_bound, NoPaddingEvidence, T: Copy + Eq, D, R);
 
-    pub fn check(&self, evidence: NoPaddingEvidence) -> Option<bool> {
+impl super::NoPadding {
+    pub fn check_bound<'a, T: Copy + Eq, D, R>(
+        _args: &super::NoPaddingArgs<'a, T, D, R>,
+        evidence: NoPaddingEvidence,
+    ) -> Option<bool> {
         match evidence {
             NoPaddingEvidence::Scalar => Some(true),
             NoPaddingEvidence::Fields { size, fields } => NoPadding::check_fields(size, fields),

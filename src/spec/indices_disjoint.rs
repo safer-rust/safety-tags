@@ -46,14 +46,14 @@ impl IndicesDisjoint {
     }
 }
 
-impl<T, D, R> super::IndicesDisjointArgs<'_, T, D, R> {
-    pub fn check(
-        &self,
+impl super::IndicesDisjoint {
+    pub fn check_bound<'a, T, D, R>(
+        args: &super::IndicesDisjointArgs<'a, T, D, R>,
         mut range: impl FnMut(&PropertyArg<T, D, R>) -> Option<IndexRange<usize>>,
     ) -> Option<bool> {
         Some(IndicesDisjoint::check(
-            &range(self.left)?,
-            &range(self.right)?,
+            &range(args.left)?,
+            &range(args.right)?,
         ))
     }
 }

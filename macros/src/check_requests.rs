@@ -19,7 +19,8 @@ struct Parameter {
 struct Form {
     params: Vec<Parameter>,
     lowered: bool,
-    view: Ident,
+    method: Ident,
+    tag: Ident,
 }
 
 impl Parse for Form {
@@ -72,17 +73,15 @@ impl Parse for Form {
             }
         }
         input.parse::<Token![=>]>()?;
-        let view = input.parse()?;
+        let tag: Ident = input.parse()?;
         input.parse::<Token![::]>()?;
         let method: Ident = input.parse()?;
-        if method != "check" {
-            return Err(syn::Error::new(method.span(), "expected Args::check"));
-        }
         input.parse::<Token![;]>()?;
         Ok(Self {
             params,
             lowered,
-            view,
+            method,
+            tag,
         })
     }
 }
@@ -137,18 +136,31 @@ fn operand_binding(
     Ok((field, field_type, getter))
 }
 
-fn variant(kind: &Ident, ident: &Ident) -> Result<Option<Ident>> {
-    let name = ident.to_string();
-    let variant = name
-        .strip_prefix(&kind.to_string())
-        .and_then(|s| s.strip_suffix("Args"))
-        .ok_or_else(|| syn::Error::new(ident.span(), format!("expected {kind}<Variant>Args")))?;
-    if variant.is_empty() {
+/// A shared check has one view. Named checks select distinct overloads,
+/// e.g. check_bound_typed_pointer selects TypedPointer.
+fn variant(method: &Ident) -> Result<Option<Ident>> {
+    if method == "check_bound" {
         return Ok(None);
     }
-    syn::parse_str(variant)
+    let name = method.to_string();
+    let suffix = name.strip_prefix("check_bound_").ok_or_else(|| {
+        syn::Error::new(
+            method.span(),
+            "expected check_bound or check_bound_<variant>",
+        )
+    })?;
+    let mut variant = String::new();
+    for word in suffix.split('_') {
+        let mut chars = word.chars();
+        let first = chars
+            .next()
+            .ok_or_else(|| syn::Error::new(method.span(), "empty variant"))?;
+        variant.push(first.to_ascii_uppercase());
+        variant.push_str(chars.as_str());
+    }
+    syn::parse_str(&variant)
         .map(Some)
-        .map_err(|_| syn::Error::new(ident.span(), "invalid variant name in argument type"))
+        .map_err(|_| syn::Error::new(method.span(), "invalid check variant"))
 }
 
 impl Parse for Catalog {
@@ -181,7 +193,13 @@ pub(super) fn expand(input: TokenStream) -> Result<TokenStream> {
         let args_type = format_ident!("{}Args", kind);
         let mut groups = BTreeMap::<_, Vec<_>>::new();
         for (index, form) in forms.iter().enumerate() {
-            let variant = variant(&kind, &form.view)?;
+            if form.tag != kind {
+                return Err(syn::Error::new(
+                    form.tag.span(),
+                    "check must belong to the declared tag",
+                ));
+            }
+            let variant = variant(&form.method)?;
             groups.entry(variant).or_default().push((index, form));
         }
         let named_views = !groups.contains_key(&None);
@@ -198,7 +216,11 @@ pub(super) fn expand(input: TokenStream) -> Result<TokenStream> {
             let forms: Vec<_> = group.iter().map(|(_, form)| *form).collect();
             let canonical = forms.iter().max_by_key(|form| form.params.len()).unwrap();
 
-            let view_type = &canonical.view;
+            let view_type = match view {
+                Some(name) => format_ident!("{}{}Args", kind, name),
+                None => args_type.clone(),
+            };
+            let method = &canonical.method;
             if forms.iter().any(|form| form.lowered != canonical.lowered) {
                 return Err(syn::Error::new(
                     view_type.span(),
@@ -207,7 +229,7 @@ pub(super) fn expand(input: TokenStream) -> Result<TokenStream> {
             }
             if let Some(view) = view {
                 form_variants.push(quote! {
-                    #[doc = concat!("See [`", stringify!(#view_type), "::check`].")]
+                    #[doc = concat!("See [`", stringify!(#kind), "::", stringify!(#method), "`].")]
                     #view(#view_type<'a, T, D, R>)
                 });
             }
@@ -277,7 +299,7 @@ pub(super) fn expand(input: TokenStream) -> Result<TokenStream> {
                 }
             }
             views.push(quote! {
-                #[doc = concat!("Bound operands for [`", stringify!(#kind), "`]. See [`Self::check`].")]
+                #[doc = concat!("Bound operands for [`", stringify!(#kind), "`]. See [`", stringify!(#kind), "::", stringify!(#method), "`].")]
                 pub struct #view_type<'a, T, D, R> {
                     #(#fields,)*
                 }
@@ -285,7 +307,7 @@ pub(super) fn expand(input: TokenStream) -> Result<TokenStream> {
             let indexes = group.iter().map(|(index, _)| index);
             let value = quote!(#view_type { #(#initializers,)* });
             let result = match view {
-                Some(view) => quote!(Self::#view(#value)),
+                Some(view) => quote!(#args_type::#view(#value)),
                 None => value,
             };
             form_routes.push(quote! {
@@ -304,8 +326,11 @@ pub(super) fn expand(input: TokenStream) -> Result<TokenStream> {
             });
         }
         views.push(quote! {
-            impl<'a, T: Copy, D, R> #args_type<'a, T, D, R> {
-                pub fn from_property(property: &'a crate::ir::Property<T, D, R>) -> Option<Self> {
+            impl #kind {
+                /// Bind a matching atomic property. Reject missing or ambiguous operands.
+                pub fn from_property<T: Copy, D, R>(
+                    property: &crate::ir::Property<T, D, R>,
+                ) -> Option<#args_type<'_, T, D, R>> {
                     let spec = SPECS.iter().find(|spec| spec.kind == PropertyKind::#kind)?;
                     let named = spec.bind_args(property)?;
                     match named.form_index() {
@@ -314,10 +339,11 @@ pub(super) fn expand(input: TokenStream) -> Result<TokenStream> {
                     }
                 }
             }
+
         });
         variants.push(quote!(#kind(#args_type<'a, T, D, R>)));
         routes.push(quote! {
-            PropertyKind::#kind => Some(Self::#kind(#args_type::from_property(property)?))
+            PropertyKind::#kind => Some(Self::#kind(#kind::from_property(property)?))
         });
     }
 

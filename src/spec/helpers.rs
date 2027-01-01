@@ -85,18 +85,20 @@ pub(super) use order_predicates;
 
 /// Lift the verdict of a concrete evidence check into the verifier's logic.
 macro_rules! symbolic_check {
-    ($evidence:ty) => {
-        /// Return a constant condition, or `None` if the evidence is inconclusive.
-        pub fn check_symbolic<L: crate::formula::Logic>(
-            &self,
-            logic: &L,
-            evidence: $evidence,
-        ) -> Option<L::Bool>
-        where
-            L::Bool: std::ops::Not<Output = L::Bool>,
-        {
-            let holds = self.check(evidence)?;
-            Some(if holds { logic.truth() } else { !logic.truth() })
+    ($tag:ident, $view:ident, $method:ident, $check:ident, $evidence:ty, $($params:tt)*) => {
+        impl super::$tag {
+            /// Return a constant condition, or `None` if the evidence is inconclusive.
+            pub fn $method<'a, $($params)*, L: crate::formula::Logic>(
+                args: &super::$view<'a, T, D, R>,
+                logic: &L,
+                evidence: $evidence,
+            ) -> Option<L::Bool>
+            where
+                L::Bool: std::ops::Not<Output = L::Bool>,
+            {
+                let holds = Self::$check(args, evidence)?;
+                Some(if holds { logic.truth() } else { !logic.truth() })
+            }
         }
     };
 }

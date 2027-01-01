@@ -84,6 +84,23 @@ it emits `#[kani::requires(...)]`. Other builds use the nightly
 `#![feature(register_tool)]` and `#![register_tool(safety)]` setup above.
 See the [demo](demo/README.md) for commands and harnesses.
 
+## Checking a known tag
+
+Use `Align::check::<u32>(p)` for a concrete pointer. For an IR property,
+`Align::from_property(&property)` binds the operands and
+`Align::check_bound(&args, address, alignment)` checks the resolved values.
+See the [reference](docs/reference.md#checking-a-property) for dynamic dispatch
+and overloaded tags.
+
+### Migrating from 0.12.4
+
+Replace `TagArgs::from_property(property)` with `Tag::from_property(property)`.
+Replace `args.check(...)` with `Tag::check_bound(&args, ...)`. For overloads,
+use the method listed for the signature, such as
+`Allocated::check_bound_elements`. Symbolic checks follow the same convention
+with `check_symbolic`. The old `PropertyKind::WriteAccess` alias is removed.
+Use `PropertyKind::Writable`.
+
 ## Reference
 
 - [Origin of safety properties](docs/sp-origin.md)

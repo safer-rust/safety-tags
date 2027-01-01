@@ -43,12 +43,12 @@ impl Size {
     }
 }
 
-impl<T, D, R> super::SizeArgs<'_, T, D, R> {
-    pub fn check(
-        &self,
+impl super::Size {
+    pub fn check_bound<'a, T, D, R>(
+        args: &super::SizeArgs<'a, T, D, R>,
         size: impl FnOnce(&T) -> Option<u64>,
         bytes: impl FnOnce(&ContractExpr<T, D>) -> Option<u64>,
     ) -> Option<bool> {
-        Some(Size::check_bytes(size(&self.t)?, bytes(self.bytes)?))
+        Some(Size::check_bytes(size(&args.t)?, bytes(args.bytes)?))
     }
 }

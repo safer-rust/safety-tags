@@ -11,13 +11,13 @@ order_predicates! {
     }
 }
 
-impl<T, D, R> super::UnwrapArgs<'_, T, D, R> {
+impl super::Unwrap {
     /// Resolve both discriminants using the enum's declared representation.
-    pub fn check(
-        &self,
+    pub fn check_bound<'a, T, D, R>(
+        args: &super::UnwrapArgs<'a, T, D, R>,
         actual: impl FnOnce(&PropertyArg<T, D, R>) -> Option<i128>,
         expected: impl FnOnce(&str) -> Option<i128>,
     ) -> Option<bool> {
-        Some(Unwrap::check(actual(self.value)?, expected(self.variant)?))
+        Some(Unwrap::check(actual(args.value)?, expected(args.variant)?))
     }
 }

@@ -1,27 +1,27 @@
-use super::{Writable, WritableArgs};
+use super::Writable;
 use crate::{
     formula::Logic,
     ir::{ContractExpr, PropertyArg},
 };
 
-impl<T, D, R> WritableArgs<'_, T, D, R> {
+impl super::Writable {
     /// Resolve the count and size before asking for restrictions on the byte range.
     /// An absent type uses the pointer's pointee. A zero-byte write needs no evidence.
-    pub fn check<I: IntoIterator<Item = Option<bool>>>(
-        &self,
+    pub fn check_bound<'a, T, D, R, I: IntoIterator<Item = Option<bool>>>(
+        args: &super::WritableArgs<'a, T, D, R>,
         size: impl FnOnce(&PropertyArg<T, D, R>, Option<&T>) -> Option<u64>,
         count: impl FnOnce(&ContractExpr<T, D>) -> Option<u64>,
         restrictions: impl FnOnce(&PropertyArg<T, D, R>, u64) -> Option<(bool, I)>,
     ) -> Option<bool> {
-        let n = crate::intrinsic::count(self.n, self.n_default, count)?;
+        let n = crate::intrinsic::count(args.n, args.n_default, count)?;
         if n == 0 {
             return Some(true);
         }
-        let bytes = size(self.p, self.t.as_ref())?.checked_mul(n)?;
+        let bytes = size(args.p, args.t.as_ref())?.checked_mul(n)?;
         if bytes == 0 {
             return Some(true);
         }
-        let (read_only, scopes) = restrictions(self.p, bytes)?;
+        let (read_only, scopes) = restrictions(args.p, bytes)?;
         Writable::check(false, read_only, scopes)
     }
 }

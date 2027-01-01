@@ -46,33 +46,33 @@ impl Align {
     }
 }
 
-impl<T, D, R> super::NullArgs<'_, T, D, R> {
+impl super::Null {
     /// Resolve the data address of the declared pointer.
-    pub fn check(
-        &self,
+    pub fn check_bound<'a, T, D, R>(
+        args: &super::NullArgs<'a, T, D, R>,
         address: impl FnOnce(&PropertyArg<T, D, R>) -> Option<u64>,
     ) -> Option<bool> {
-        Some(Null::check_address(address(self.p)?))
+        Some(Null::check_address(address(args.p)?))
     }
 }
 
-impl<T, D, R> super::NonNullArgs<'_, T, D, R> {
+impl super::NonNull {
     /// Resolve the data address of the declared pointer.
-    pub fn check(
-        &self,
+    pub fn check_bound<'a, T, D, R>(
+        args: &super::NonNullArgs<'a, T, D, R>,
         address: impl FnOnce(&PropertyArg<T, D, R>) -> Option<u64>,
     ) -> Option<bool> {
-        Some(NonNull::check_address(address(self.p)?))
+        Some(NonNull::check_address(address(args.p)?))
     }
 }
 
-impl<T, D, R> super::AlignArgs<'_, T, D, R> {
+impl super::Align {
     /// Resolve the data address of the declared pointer.
-    pub fn check(
-        &self,
+    pub fn check_bound<'a, T, D, R>(
+        args: &super::AlignArgs<'a, T, D, R>,
         address: impl FnOnce(&PropertyArg<T, D, R>) -> Option<u64>,
         alignment: impl FnOnce(&T) -> Option<u64>,
     ) -> Option<bool> {
-        Align::check_address(address(self.p)?, alignment(&self.t)?)
+        Align::check_address(address(args.p)?, alignment(&args.t)?)
     }
 }

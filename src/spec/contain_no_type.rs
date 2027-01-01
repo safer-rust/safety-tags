@@ -18,14 +18,20 @@ impl NoRawPtr {
     }
 }
 
-impl<T, D, R> super::ContainNoTypeArgs<'_, T, D, R> {
+impl super::ContainNoType {
     /// Query the entire set of excluded types, including nested occurrences.
-    pub fn check(&self, contains: impl FnOnce(&T, &[&str]) -> Contains) -> Option<bool> {
-        ContainNoType::check(contains(&self.t, &self.excluded))
+    pub fn check_bound<'a, T, D, R>(
+        args: &super::ContainNoTypeArgs<'a, T, D, R>,
+        contains: impl FnOnce(&T, &[&str]) -> Contains,
+    ) -> Option<bool> {
+        ContainNoType::check(contains(&args.t, &args.excluded))
     }
 }
-impl<T, D, R> super::NoRawPtrArgs<'_, T, D, R> {
-    pub fn check(&self, contains_raw_pointer: impl FnOnce(&T) -> Contains) -> Option<bool> {
-        NoRawPtr::check(contains_raw_pointer(&self.t))
+impl super::NoRawPtr {
+    pub fn check_bound<'a, T, D, R>(
+        args: &super::NoRawPtrArgs<'a, T, D, R>,
+        contains_raw_pointer: impl FnOnce(&T) -> Contains,
+    ) -> Option<bool> {
+        NoRawPtr::check(contains_raw_pointer(&args.t))
     }
 }

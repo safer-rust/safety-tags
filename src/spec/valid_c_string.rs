@@ -121,19 +121,6 @@ impl ValidCString {
 }
 
 impl<'a, T, D, R> super::ValidCStringArgs<'a, T, D, R> {
-    /// A bounded request requires exactly the declared number of readable bytes.
-    /// A scan requires a complete prefix through the first NUL.
-    pub fn check_bytes(
-        &self,
-        bytes: &[u8],
-        length: impl FnOnce(&ContractExpr<T, D>) -> Option<usize>,
-    ) -> Option<bool> {
-        match self {
-            Self::Scan(args) => args.check(bytes),
-            Self::Bytes(args) => args.check(bytes, length),
-        }
-    }
-
     pub fn target(&self) -> &'a PropertyArg<T, D, R> {
         match self {
             Self::Scan(args) => args.p,
@@ -153,12 +140,29 @@ impl<'a, T, D, R> super::ValidCStringArgs<'a, T, D, R> {
     }
 }
 
-impl<T, D, R> super::ValidCStringScanArgs<'_, T, D, R> {
-    /// Supply the complete sequence in read order. An incomplete read stays unresolved.
-    pub fn check(&self, bytes: &[u8]) -> Option<bool> {
-        Some(ValidCString::check_bytes(CStrMode::Prefix, bytes))
+impl super::ValidCString {
+    /// A bounded request requires exactly the declared number of readable bytes.
+    /// A scan requires a complete prefix through the first NUL.
+    pub fn check_bound<'a, T, D, R>(
+        args: &super::ValidCStringArgs<'a, T, D, R>,
+        bytes: &[u8],
+        length: impl FnOnce(&ContractExpr<T, D>) -> Option<usize>,
+    ) -> Option<bool> {
+        match args {
+            super::ValidCStringArgs::Scan(args) => ValidCString::check_bound_scan(args, bytes),
+            super::ValidCStringArgs::Bytes(args) => {
+                ValidCString::check_bound_bytes(args, bytes, length)
+            }
+        }
     }
-    pub fn check_symbolic<L: Logic>(&self, logic: &L, bytes: &[L::Int]) -> Option<L::Bool>
+}
+
+impl super::ValidCString {
+    pub fn check_symbolic_scan<'a, T, D, R, L: Logic>(
+        _args: &super::ValidCStringScanArgs<'a, T, D, R>,
+        logic: &L,
+        bytes: &[L::Int],
+    ) -> Option<L::Bool>
     where
         L::Bool: std::ops::Not<Output = L::Bool>,
     {
@@ -169,23 +173,19 @@ impl<T, D, R> super::ValidCStringScanArgs<'_, T, D, R> {
     }
 }
 
-impl<T, D, R> super::ValidCStringBytesArgs<'_, T, D, R> {
+impl super::ValidCString {
     /// Supply the complete sequence in read order. An incomplete read stays unresolved.
-    pub fn check(
-        &self,
+    pub fn check_bound_scan<'a, T, D, R>(
+        _args: &super::ValidCStringScanArgs<'a, T, D, R>,
         bytes: &[u8],
-        length: impl FnOnce(&ContractExpr<T, D>) -> Option<usize>,
     ) -> Option<bool> {
-        if length(self.n)? != bytes.len() {
-            return None;
-        }
-        Some(ValidCString::check_bytes(
-            ValidCString::bounded((), self.with_nul).mode(),
-            bytes,
-        ))
+        Some(ValidCString::check_bytes(CStrMode::Prefix, bytes))
     }
-    pub fn check_symbolic<L: Logic>(
-        &self,
+}
+
+impl super::ValidCString {
+    pub fn check_symbolic_bytes<'a, T, D, R, L: Logic>(
+        args: &super::ValidCStringBytesArgs<'a, T, D, R>,
         logic: &L,
         bytes: &[L::Int],
         length: impl FnOnce(&ContractExpr<T, D>) -> Option<usize>,
@@ -193,12 +193,29 @@ impl<T, D, R> super::ValidCStringBytesArgs<'_, T, D, R> {
     where
         L::Bool: std::ops::Not<Output = L::Bool>,
     {
-        if length(self.n)? != bytes.len() {
+        if length(args.n)? != bytes.len() {
             return None;
         }
-        Some(ValidCString::bounded((), self.with_nul).mode().condition(
+        Some(ValidCString::bounded((), args.with_nul).mode().condition(
             bytes.iter().map(|b| logic.equal(b, &logic.zero())),
             !logic.truth(),
+        ))
+    }
+}
+
+impl super::ValidCString {
+    /// Supply the complete sequence in read order. An incomplete read stays unresolved.
+    pub fn check_bound_bytes<'a, T, D, R>(
+        args: &super::ValidCStringBytesArgs<'a, T, D, R>,
+        bytes: &[u8],
+        length: impl FnOnce(&ContractExpr<T, D>) -> Option<usize>,
+    ) -> Option<bool> {
+        if length(args.n)? != bytes.len() {
+            return None;
+        }
+        Some(ValidCString::check_bytes(
+            ValidCString::bounded((), args.with_nul).mode(),
+            bytes,
         ))
     }
 }

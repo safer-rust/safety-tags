@@ -7,8 +7,11 @@ impl RefSend {
     }
 }
 
-impl<T, D, R> super::RefSendArgs<'_, T, D, R> {
-    pub fn check(&self, unsynchronized: impl FnOnce(&T) -> super::Contains) -> Option<bool> {
-        RefSend::check(unsynchronized(&self.t))
+impl super::RefSend {
+    pub fn check_bound<'a, T, D, R>(
+        args: &super::RefSendArgs<'a, T, D, R>,
+        unsynchronized: impl FnOnce(&T) -> super::Contains,
+    ) -> Option<bool> {
+        RefSend::check(unsynchronized(&args.t))
     }
 }

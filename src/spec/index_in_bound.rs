@@ -43,16 +43,16 @@ impl IndexInBound {
     }
 }
 
-impl<T, D, R> super::IndexInBoundArgs<'_, T, D, R> {
+impl super::IndexInBound {
     /// Resolve the index to a normalized element or half-open range.
-    pub fn check(
-        &self,
+    pub fn check_bound<'a, T, D, R>(
+        args: &super::IndexInBoundArgs<'a, T, D, R>,
         index: impl FnOnce(&PropertyArg<T, D, R>) -> Option<super::SliceSelection<usize>>,
         len: impl FnOnce(&ContractExpr<T, D>) -> Option<usize>,
     ) -> Option<bool> {
         Some(InBound::check_selection(
-            &index(self.index)?,
-            len(self.len)?,
+            &index(args.index)?,
+            len(args.len)?,
         ))
     }
 }

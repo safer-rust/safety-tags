@@ -6,10 +6,10 @@ macro_rules! define_properties {
     ($(
         $(#[$doc:meta])+
         $kind:ident $([$infer:ident])? ($($first:tt)*)
-        : $role:ident $(| $other:ident)* $([$first_lowering:ident])? => $view:ident :: check;
+        : $role:ident $(| $other:ident)* $([$first_lowering:ident])? => $view:ident :: $method:ident;
         $(
             $name:ident ($($params:tt)*)
-            : $next:ident $(| $more:ident)* $([$lowering:ident])? => $next_view:ident :: check;
+            : $next:ident $(| $more:ident)* $([$lowering:ident])? => $next_view:ident :: $next_method:ident;
         )*
     )*) => {
         $(
@@ -18,8 +18,8 @@ macro_rules! define_properties {
         define_properties!(@registry $(
             $(#[$doc])+
             $kind $(($infer))? [
-                ($($first)*) $([$first_lowering])? => $view::check;
-                $(($($params)*) $([$lowering])? => $next_view::check;)*
+                ($($first)*) $([$first_lowering])? => $view::$method;
+                $(($($params)*) $([$lowering])? => $next_view::$next_method;)*
             ] : $role $(| $other)*;
         )*);
     };
@@ -37,7 +37,7 @@ macro_rules! define_properties {
         $(#[$doc:meta])+
         $kind:ident $(($infer:ident))?
         [$(($($params:tt)*) $([$lowering:ident])?
-            => $view:ident :: check;)+]
+            => $view:ident :: $method:ident;)+]
         : $role:ident $(| $other:ident)*;
     )*) => {
         /// Contract predicates and the additional forms used by the shared IR.
@@ -101,7 +101,7 @@ macro_rules! define_properties {
         $(
             $(#[$doc])*
             $(
-                #[doc = concat!("\n\n`", stringify!($kind($($params)*)), "` → [`", stringify!($view), "::check`]")]
+                #[doc = concat!("\n\n`", stringify!($kind($($params)*)), "` → [`", stringify!($view), "::", stringify!($method), "`]")]
             )*
             pub struct $kind;
         )*
@@ -120,7 +120,7 @@ macro_rules! define_properties {
 
         safety_tags_macros::define_check_requests! {
             $($kind [$(($($params)*) $([$lowering])?
-                => $view::check;)*];)*
+                => $view::$method;)*];)*
         }
     };
     (@infer pointee) => { true };

@@ -43,9 +43,9 @@ impl Pinned {
     }
 }
 
-impl<T, D, R> super::AtomicUpdateArgs<'_, T, D, R> {
-    pub fn check(
-        &self,
+impl super::AtomicUpdate {
+    pub fn check_bound<'a, T, D, R>(
+        _args: &super::AtomicUpdateArgs<'a, T, D, R>,
         unsynchronized: Contains,
         atomic_update: bool,
         plain_write: bool,
@@ -54,31 +54,44 @@ impl<T, D, R> super::AtomicUpdateArgs<'_, T, D, R> {
     }
 }
 
-impl<T, D, R> super::NoInternalMutArgs<'_, T, D, R> {
-    pub fn check(&self, plain_write: bool, atomic_update: bool) -> bool {
+impl super::NoInternalMut {
+    pub fn check_bound<'a, T, D, R>(
+        _args: &super::NoInternalMutArgs<'a, T, D, R>,
+        plain_write: bool,
+        atomic_update: bool,
+    ) -> bool {
         NoInternalMut::check(plain_write, || atomic_update)
     }
 }
 
-impl<T, D, R> super::NonVolatileArgs<'_, T, D, R> {
+impl super::NonVolatile {
     /// An unresolved volatility query leaves the check unknown.
-    pub fn check(&self, volatile: impl FnOnce(&Self) -> Option<bool>) -> Option<bool> {
-        volatile(self).map(|v| !v)
+    pub fn check_bound<'a, T, D, R>(
+        args: &super::NonVolatileArgs<'a, T, D, R>,
+        volatile: impl FnOnce(&super::NonVolatileArgs<'a, T, D, R>) -> Option<bool>,
+    ) -> Option<bool> {
+        volatile(args).map(|v| !v)
     }
 }
 
-impl<T, D, R> super::OpenedArgs<'_, T, D, R> {
+impl super::Opened {
     /// Query whether the descriptor is negative and whether it is open.
-    pub fn check(&self, query: impl FnOnce(&Self) -> (bool, Option<bool>)) -> Option<bool> {
-        let (negative, open) = query(self);
+    pub fn check_bound<'a, T, D, R>(
+        args: &super::OpenedArgs<'a, T, D, R>,
+        query: impl FnOnce(&super::OpenedArgs<'a, T, D, R>) -> (bool, Option<bool>),
+    ) -> Option<bool> {
+        let (negative, open) = query(args);
         Opened::check(negative, open)
     }
 }
 
-impl<T, D, R> super::PinnedArgs<'_, T, D, R> {
+impl super::Pinned {
     /// Query nullness and stability for the declared lifetime.
-    pub fn check(&self, query: impl FnOnce(&Self) -> (bool, Option<bool>)) -> Option<bool> {
-        let (null, stable) = query(self);
+    pub fn check_bound<'a, T, D, R>(
+        args: &super::PinnedArgs<'a, T, D, R>,
+        query: impl FnOnce(&super::PinnedArgs<'a, T, D, R>) -> (bool, Option<bool>),
+    ) -> Option<bool> {
+        let (null, stable) = query(args);
         Pinned::check(null, stable)
     }
 }

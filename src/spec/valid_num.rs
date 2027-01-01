@@ -22,14 +22,14 @@ pub struct ComparisonOperands<I> {
     pub exclusive_end: bool,
 }
 
-impl<T, D, R> super::ValidNumArgs<'_, T, D, R> {
+impl super::ValidNum {
     /// Check all comparisons on concrete operands. A missing operand returns
     /// `None` even when an earlier comparison was false.
-    pub fn check<I: Ord>(
-        &self,
+    pub fn check_bound<'a, T, D, R, I: Ord>(
+        args: &super::ValidNumArgs<'a, T, D, R>,
         mut resolve: impl FnMut(&NumericPredicate<T, D>) -> Option<ComparisonOperands<I>>,
     ) -> Option<bool> {
-        let mut terms = self.condition.iter().map(|predicate| {
+        let mut terms = args.condition.iter().map(|predicate| {
             let pair = resolve(predicate)?;
             let op = predicate.op.for_lhs(pair.exclusive_end);
             Some(ValidNum::check(op, pair.lhs, pair.rhs))

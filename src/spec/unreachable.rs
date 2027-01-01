@@ -11,8 +11,8 @@ impl Unreachable {
     }
 }
 
-impl<T, D, R> super::UnreachableArgs<'_, T, D, R> {
-    pub const fn check(&self) -> bool {
+impl super::Unreachable {
+    pub const fn check_bound<'a, T, D, R>(_args: &super::UnreachableArgs<'a, T, D, R>) -> bool {
         false
     }
 }

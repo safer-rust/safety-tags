@@ -35,20 +35,19 @@
 //! To process source annotations, parse `safety::` or `rapx::` attributes with
 //! [`syntax`] and resolve their operands with [`bind`] to build [`ir`] properties.
 //! [`ir::Property::check`] passes each [`spec::CheckRequest`] to your verifier.
-//! This example handles constant addresses and returns `None` for other inputs.
+//! For a known tag, bind the operands directly with [`spec::NonNull::from_property`].
+//! This example checks constant addresses and returns `None` for other inputs.
 //!
 //! ```
 //! use safety_tags::{PropertyKind, ir::{ContractExpr, Property, PropertyArg},
-//!     spec::CheckRequest};
+//!     spec::NonNull};
 //!
 //! let p = Property::<u8, u8, u8>::new_atom(PropertyKind::NonNull,
 //!     vec![PropertyArg::Expr(ContractExpr::Const(42))]);
-//! let verdict = p.check(|request| {
-//!     let CheckRequest::NonNull(args) = request else { return None };
-//!     args.check(|p| match p.expr()? {
-//!         ContractExpr::Const(address) => (*address).try_into().ok(),
-//!         _ => None,
-//!     })
+//! let args = NonNull::from_property(&p).unwrap();
+//! let verdict = NonNull::check_bound(&args, |p| match p.expr()? {
+//!     ContractExpr::Const(address) => (*address).try_into().ok(),
+//!     _ => None,
 //! });
 //! assert_eq!(verdict, Some(true));
 //! ```

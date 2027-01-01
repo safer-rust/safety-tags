@@ -1,13 +1,14 @@
 //! Built-in safety properties and their verification rules.
 //!
-//! Match a [`CheckRequest`] to obtain the operands for the selected signature.
-//! Each declaration links to its `Args::check` method. The method signature
-//! specifies what the verifier must supply.
+//! Use a tag directly for concrete values, for example [`Align::check`].
+//! For an IR property, [`Align::from_property`] binds its operands and
+//! [`Align::check_bound`] checks them using the supplied resolvers.
+//! Match a [`CheckRequest`] to dispatch across tags at runtime.
 //!
-//! - [`NonNullArgs::check`] resolves the address of a pointer.
-//! - [`AllocatedElementsArgs::check`] uses an element size, a count evaluator
+//! - [`NonNull::check_bound`] resolves the address of a pointer.
+//! - [`Allocated::check_bound_elements`] uses an element size, a count evaluator
 //!   and a provenance-aware [allocation query](crate::intrinsic::Allocation).
-//! - [`TypedPointerArgs::check`] accepts [`TypedEvidence`] for the access.
+//! - [`Typed::check_bound_pointer`] accepts [`TypedEvidence`] for the access.
 //!
 //! Use `check_symbolic` where available to build a condition for a solver.
 
@@ -77,155 +78,149 @@ pub use uni_internal_mut::UniInternalMutEvidence;
 pub use valid_num::ComparisonOperands;
 pub use valid_transmute::ValidTransmuteEvidence;
 
-impl PropertyKind {
-    /// Compatibility with RAPx versions that use the original write obligation.
-    #[allow(non_upper_case_globals)]
-    pub const WriteAccess: Self = Self::Writable;
-}
-
 // Keep declarations in alphabetical order by Rust identifier.
 define_properties! {
     /// Aliasing hazard originating at `p`. See [live reference conflicts](Alias::check_borrow).
-    Alias(p: Target): Hazard => AliasArgs::check;
+    Alias(p: Target): Hazard => Alias::check_bound;
 
     /// The address of `p` satisfies the alignment of `T`. See [`Align::check`].
-    Align[pointee](p: Target, T: Ty): Precond => AlignArgs::check;
+    Align[pointee](p: Target, T: Ty): Precond => Align::check_bound;
 
     /// The pointee's storage [is live](Alive::check) at the point of use.
     /// With a lifetime argument, the source must also [outlive it](Alive::check_lifetime).
-    Alive(p: Target): Precond => AliveStorageArgs::check;
-    Alive(p: Target, lifetime: Lifetime): Precond => AliveLifetimeArgs::check;
-    Alive(p: Target, lifetime: Lifetime, n: Expr): Precond => AliveLifetimeArgs::check;
+    Alive(p: Target): Precond => Alive::check_bound_storage;
+    Alive(p: Target, lifetime: Lifetime): Precond => Alive::check_bound_lifetime;
+    Alive(p: Target, lifetime: Lifetime, n: Expr): Precond => Alive::check_bound_lifetime;
 
     /// A [live allocation](Allocated::check_subrange) covers the requested elements at `p`. A named allocator can be specified with `allocator = name`.
     /// See [byte](Allocated::check_bytes) and [element](Allocated::check_elements) checks for Rust hosts.
-    Allocated[pointee](p: Target): Precond => AllocatedPointerArgs::check;
-    Allocated(p: Target, T: Ty, n: Expr = 1): Precond => AllocatedElementsArgs::check;
-    Allocated(p: Target, T: Ty, n: Expr = 1, allocator: Ident): Precond => AllocatedAllocatorArgs::check;
+    Allocated[pointee](p: Target): Precond => Allocated::check_bound_pointer;
+    Allocated(p: Target, T: Ty, n: Expr = 1): Precond => Allocated::check_bound_elements;
+    Allocated(p: Target, T: Ty, n: Expr = 1, allocator: Ident): Precond => Allocated::check_bound_allocator;
 
     /// Raw pointer updates are synchronized or atomic.
-    AtomicUpdate(T: Ty): Precond => AtomicUpdateArgs::check;
+    AtomicUpdate(T: Ty): Precond => AtomicUpdate::check_bound;
 
     /// The type structurally excludes the named types. More than one exclusion is allowed.
-    ContainNoType(T: Ty, excluded: Ident, ...): Precond => ContainNoTypeArgs::check;
+    ContainNoType(T: Ty, excluded: Ident, ...): Precond => ContainNoType::check_bound;
 
     /// A [pointer movement](InBound::check_within) stays within its allocation,
     /// or a slice [index](InBound::check_index) or [range](InBound::check_range) fits.
-    InBound[pointee](p: Target): Precond => InBoundPointerArgs::check;
-    InBound(slice: Target, index: Expr): Precond [index_access] => InBoundSliceArgs::check;
-    InBound(p: Target, T: Ty, count: Expr = 1): Precond => InBoundTypedPointerArgs::check;
+    InBound[pointee](p: Target): Precond => InBound::check_bound_pointer;
+    InBound(slice: Target, index: Expr): Precond [index_access] => InBound::check_bound_slice;
+    InBound(p: Target, T: Ty, count: Expr = 1): Precond => InBound::check_bound_typed_pointer;
 
     /// The index selects a valid element or range for a slice of this length.
     /// Rust hosts can check an [index](IndexInBound::check_index) or [half-open range](IndexInBound::check_half_open) directly.
-    IndexInBound(index: Target, len: Expr): Postcond => IndexInBoundArgs::check;
+    IndexInBound(index: Target, len: Expr): Postcond => IndexInBound::check_bound;
 
     /// The two indices select disjoint elements.
-    IndicesDisjoint(left: Target, right: Target): Postcond => IndicesDisjointArgs::check;
+    IndicesDisjoint(left: Target, right: Target): Postcond => IndicesDisjoint::check_bound;
 
     /// Every index selects a valid element or range for this length.
-    IndicesInBound(indices: Target, len: Expr): Precond => IndicesInBoundArgs::check;
+    IndicesInBound(indices: Target, len: Expr): Precond => IndicesInBound::check_bound;
 
     /// The selected elements are initialized and satisfy the type invariant of `T`. See [prefix coverage](Init::check_prefix) and [concrete accesses](Init::check_elements).
-    Init[pointee](p: Target): Precond | Hazard | Option => InitPointerArgs::check;
-    Init(p: Target, T: Ty, n: Expr = 1): Precond | Hazard | Option => InitElementsArgs::check;
+    Init[pointee](p: Target): Precond | Hazard | Option => Init::check_bound_pointer;
+    Init(p: Target, T: Ty, n: Expr = 1): Precond | Hazard | Option => Init::check_bound_elements;
 
     /// The type contains no interior mutability.
-    NoInternalMut(T: Ty): Precond => NoInternalMutArgs::check;
+    NoInternalMut(T: Ty): Precond => NoInternalMut::check_bound;
 
     /// The type has [no internal or trailing padding](NoPadding::check_fields).
-    NoPadding(T: Ty): Precond => NoPaddingArgs::check;
+    NoPadding(T: Ty): Precond => NoPadding::check_bound;
 
     /// The type contains no raw pointers.
-    NoRawPtr(T: Ty): Precond => NoRawPtrArgs::check;
+    NoRawPtr(T: Ty): Precond => NoRawPtr::check_bound;
 
     /// The address of `p` is nonzero.
-    NonNull(p: Target): Precond => NonNullArgs::check;
+    NonNull(p: Target): Precond => NonNull::check_bound;
 
     /// The selected [memory ranges](NonOverlap::check_bytes) or
     /// [index ranges](NonOverlap::check_index_overlap) are pairwise disjoint.
-    NonOverlap(indices: Target): Precond => NonOverlapIndicesArgs::check;
-    NonOverlap(left: Target, right: Target): Precond => NonOverlapPointersArgs::check;
-    NonOverlap(left: Target, right: Target, T: Ty): Precond => NonOverlapTypedPointersArgs::check;
-    NonOverlap(left: Target, right: Target, T: Ty, n: Expr): Precond => NonOverlapElementsArgs::check;
+    NonOverlap(indices: Target): Precond => NonOverlap::check_bound_indices;
+    NonOverlap(left: Target, right: Target): Precond => NonOverlap::check_bound_pointers;
+    NonOverlap(left: Target, right: Target, T: Ty): Precond => NonOverlap::check_bound_typed_pointers;
+    NonOverlap(left: Target, right: Target, T: Ty, n: Expr): Precond => NonOverlap::check_bound_elements;
 
-    /// The memory is nonvolatile. See [the evidence check](NonVolatileArgs::check).
-    NonVolatile(p: Target): Precond => NonVolatileArgs::check;
-    NonVolatile(p: Target, T: Ty): Precond => NonVolatileArgs::check;
-    NonVolatile(p: Target, T: Ty, n: Expr): Precond => NonVolatileArgs::check;
+    /// The memory is nonvolatile. See [the evidence check](NonVolatile::check_bound).
+    NonVolatile(p: Target): Precond => NonVolatile::check_bound;
+    NonVolatile(p: Target, T: Ty): Precond => NonVolatile::check_bound;
+    NonVolatile(p: Target, T: Ty, n: Expr): Precond => NonVolatile::check_bound;
 
     /// The address of `p` is zero.
-    Null(p: Target): Precond => NullArgs::check;
+    Null(p: Target): Precond => Null::check_bound;
 
     /// The descriptor is open. Nonnegative numbers alone do not establish this.
-    Opened(fd: Target): Precond => OpenedArgs::check;
+    Opened(fd: Target): Precond => Opened::check_bound;
 
     /// The pointee has [no other live owner](Owning::check).
-    Owning(p: Target): Precond => OwningPointerArgs::check;
-    Owning(p: Target, T: Ty): Precond => OwningTypedPointerArgs::check;
-    Owning(p: Target, T: Ty, n: Expr): Precond => OwningElementsArgs::check;
+    Owning(p: Target): Precond => Owning::check_bound_pointer;
+    Owning(p: Target, T: Ty): Precond => Owning::check_bound_typed_pointer;
+    Owning(p: Target, T: Ty, n: Expr): Precond => Owning::check_bound_elements;
 
     /// The pointee stays at its address for the required lifetime.
-    Pinned(p: Target, lifetime: Lifetime): Precond | Hazard => PinnedArgs::check;
+    Pinned(p: Target, lifetime: Lifetime): Precond | Hazard => Pinned::check_bound;
 
     /// The pointer came from [a matching transfer](PtrFrom::check) via `T::into_raw` on this path.
-    PtrFrom(p: Target, T: Ty): Precond => PtrFromArgs::check;
+    PtrFrom(p: Target, T: Ty): Precond => PtrFrom::check_bound;
 
     /// Shared mutations through `&T` are synchronized.
-    RefSend(T: Ty): Precond => RefSendArgs::check;
+    RefSend(T: Ty): Precond => RefSend::check_bound;
 
     /// The type has the specified [size in bytes](Size::check_bytes).
-    Size(T: Ty, bytes: Expr): Precond | Option => SizeArgs::check;
+    Size(T: Ty, bytes: Expr): Precond | Option => Size::check_bound;
 
     /// The result retains the slice's allocation and starts at its address plus
     /// the selected element offset times the element size (zero for ZSTs).
     /// A single index selects one element. A slice selected by a normalized
     /// range retains its length in elements, including for empty ranges.
     /// [InBound] separately specifies whether the selection is valid.
-    SliceOffset(result: Target, slice: Target, index: Target): Postcond => SliceOffsetArgs::check;
+    SliceOffset(result: Target, slice: Target, index: Target): Postcond => SliceOffset::check_bound;
 
     /// Each destination-sized chunk of the source is a valid destination value.
-    SubsliceTransmute(From: Ty, To: Ty): Precond => SubsliceTransmuteArgs::check;
+    SubsliceTransmute(From: Ty, To: Ty): Precond => SubsliceTransmute::check_bound;
 
     /// The type implements the named trait.
-    Trait(T: Ty, bound: Ident): Precond | Option => TraitArgs::check;
+    Trait(T: Ty, bound: Ident): Precond | Option => Trait::check_bound;
 
     /// Each selected value satisfies the type invariant of `T`. See [type checks](Typed::check).
-    Typed[pointee](p: Target): Precond => TypedPointerArgs::check;
-    Typed(p: Target, T: Ty, n: Expr = 1): Precond => TypedElementsArgs::check;
+    Typed[pointee](p: Target): Precond => Typed::check_bound_pointer;
+    Typed(p: Target, T: Ty, n: Expr = 1): Precond => Typed::check_bound_elements;
 
     /// Interior mutation is exclusive to a unique owner.
-    UniInternalMut(T: Ty): Precond => UniInternalMutArgs::check;
+    UniInternalMut(T: Ty): Precond => UniInternalMut::check_bound;
 
     /// Producing an uninitialized value requires a type that permits it immediately.
-    Uninit(T: Ty): Hazard => UninitArgs::check;
+    Uninit(T: Ty): Hazard => Uninit::check_bound;
 
     /// Execution cannot reach this point.
-    Unreachable(): Precond => UnreachableArgs::check;
+    Unreachable(): Precond => Unreachable::check_bound;
 
     /// The discriminant equals that of the requested variant.
-    Unwrap(value: Target, variant: Ident): Precond => UnwrapArgs::check;
+    Unwrap(value: Target, variant: Ident): Precond => Unwrap::check_bound;
 
     /// Scan to the first NUL, or check a [bounded string](crate::strings::CStrMode).
     /// With a length, `with_nul` defaults to true.
-    ValidCString(p: Target): Precond => ValidCStringScanArgs::check;
-    ValidCString(p: Target, n: Expr, with_nul: Bool = true): Precond => ValidCStringBytesArgs::check;
+    ValidCString(p: Target): Precond => ValidCString::check_bound_scan;
+    ValidCString(p: Target, n: Expr, with_nul: Bool = true): Precond => ValidCString::check_bound_bytes;
 
     /// All supplied [numeric comparisons](crate::numeric::RelOp) hold, for example `ValidNum(i <= n)`.
-    ValidNum(condition: Expr, ...): Precond => ValidNumArgs::check;
+    ValidNum(condition: Expr, ...): Precond => ValidNum::check_bound;
 
     /// Every integer lane is zero or has every bit set.
-    ValidSimdMask(mask: Target): Precond => ValidSimdMaskArgs::check;
+    ValidSimdMask(mask: Target): Precond => ValidSimdMask::check_bound;
 
     /// The selected bytes form [valid UTF-8](crate::strings::valid_utf8).
-    ValidString(p: Target, T: Ty, n: Expr): Precond | Hazard => ValidStringBytesArgs::check;
-    ValidString(p: Target): Precond | Hazard => ValidStringIteratorArgs::check;
+    ValidString(p: Target, T: Ty, n: Expr): Precond | Hazard => ValidString::check_bound_bytes;
+    ValidString(p: Target): Precond | Hazard => ValidString::check_bound_iterator;
 
     /// Every valid source representation is [valid for the destination](ValidTransmute::check).
-    ValidTransmute(From: Ty, To: Ty): Precond => ValidTransmuteArgs::check;
+    ValidTransmute(From: Ty, To: Ty): Precond => ValidTransmute::check_bound;
 
     /// The requested write respects read-only origins and active shared borrows.
     /// This does not establish alignment, pointer validity or ownership.
-    Writable[pointee](p: Target): Precond | Hazard => WritableArgs::check;
-    Writable(p: Target, n: Expr): Precond | Hazard => WritableArgs::check;
-    Writable(p: Target, T: Ty, n: Expr = 1): Precond | Hazard => WritableArgs::check;
+    Writable[pointee](p: Target): Precond | Hazard => Writable::check_bound;
+    Writable(p: Target, n: Expr): Precond | Hazard => Writable::check_bound;
+    Writable(p: Target, T: Ty, n: Expr = 1): Precond | Hazard => Writable::check_bound;
 }

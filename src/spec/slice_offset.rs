@@ -57,10 +57,10 @@ impl SliceOffset {
     }
 }
 
-impl<T, D, R> super::SliceOffsetArgs<'_, T, D, R> {
+impl super::SliceOffset {
     /// Checked when the index is normalized and the result shape is known.
-    pub fn check_symbolic<L: Logic>(
-        &self,
+    pub fn check_symbolic<'a, T, D, R, L: Logic>(
+        _args: &super::SliceOffsetArgs<'a, T, D, R>,
         logic: &L,
         evidence: SliceOffsetEvidence<L::Int>,
     ) -> Option<L::Bool>
@@ -82,13 +82,15 @@ impl<T, D, R> super::SliceOffsetArgs<'_, T, D, R> {
     }
 }
 
-impl<T, D, R> super::SliceOffsetArgs<'_, T, D, R> {
+impl super::SliceOffset {
     /// Return None unless the result and the slice share an allocation.
-    pub fn check(
-        &self,
-        resolve: impl FnOnce(&Self) -> Option<SliceOffsetEvidence<u64, usize>>,
+    pub fn check_bound<'a, T, D, R>(
+        args: &super::SliceOffsetArgs<'a, T, D, R>,
+        resolve: impl FnOnce(
+            &super::SliceOffsetArgs<'a, T, D, R>,
+        ) -> Option<SliceOffsetEvidence<u64, usize>>,
     ) -> Option<bool> {
-        let e = resolve(self)?;
+        let e = resolve(args)?;
         Some(SliceOffset::check(
             e.result_addr,
             e.slice_addr,
