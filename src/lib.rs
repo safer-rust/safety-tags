@@ -19,9 +19,7 @@
 //! ```
 //!
 //! [RAPx](https://github.com/safer-rust/safety-tags/blob/main/demo/rapx/src/lib.rs)
-//! reads these annotations and checks the `unsafe impl`. The
-//! [Kani harness](https://github.com/safer-rust/safety-tags/blob/main/tests/kani/proof.rs)
-//! expresses the same contract with a conditional assertion using
+//! reads these annotations and checks the `unsafe impl`. You can also call
 //! the Rust predicates directly.
 //!
 //! ```

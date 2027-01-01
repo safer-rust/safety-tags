@@ -330,7 +330,7 @@ Choose the entry point based on what your verifier already has.
 
 | Input | Entry point |
 | --- | --- |
-| Resolved values | Call a Rust predicate directly, as in the [Kani harnesses](../tests/kani/proof.rs). |
+| Resolved values | Call a Rust predicate directly, such as `IndexInBound::check_index`. |
 | A bound property with concrete operands | Use `Property::check` and match each `CheckRequest` to its [declared check](#checks-by-declaration). |
 | A bound property with symbolic operands | Use `Property::check_using` to build a condition for your solver. |
 
@@ -427,14 +427,11 @@ The host supplies allocation identity and storage evidence. A memory adapter
 must preserve mathematical range arithmetic when translating the generated
 conditions to machine integers.
 
-### Checking the same trait method with RAPx and Kani
+### Checking a trait method with RAPx
 
-The [RAPx](../demo/rapx/src/lib.rs) and [Kani](../tests/kani/proof.rs) examples
-declare the contract on the safe `is_in_bounds` method of the unsafe trait
-`SliceIndex`. RAPx checks the `unsafe impl` for `usize` against that contract.
-The Kani harness checks all lengths, including zero. It asserts
-`IndexInBound::check_index` whenever the method returns true.
-Separate Kani harnesses check memory predicates with explicitly supplied operands.
+The [RAPx example](../demo/rapx/src/lib.rs) declares a contract on the safe
+`is_in_bounds` method of the unsafe trait `SliceIndex`. RAPx checks that the
+`usize` implementation returns true only for an index below the length.
 
 ### Checks by declaration
 

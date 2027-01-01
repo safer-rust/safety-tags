@@ -40,7 +40,7 @@ unsafe impl SliceIndex for usize {
 }
 ```
 
-See how [RAPx and Kani](demo/README.md) verify this contract.
+See how [RAPx](demo/README.md#rapx) verifies this contract.
 Run the workspace tests with `cargo +stable test --workspace --locked`.
 
 ## Shared preconditions

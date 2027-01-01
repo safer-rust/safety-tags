@@ -23,12 +23,6 @@ Run all eight examples from the repository root, or select one with
 (cd demo/kani && cargo kani -Z function-contracts)
 ```
 
-The [Kani regression tests](../tests/kani/proof.rs) run separately.
-
-```sh
-(cd tests/kani && cargo kani -Z function-contracts)
-```
-
 ## RAPx
 
 In the [RAPx demo](rapx/src/lib.rs), `aligned_word` must establish both

@@ -1,4 +1,4 @@
-//! Address preconditions for the RAPx demo and the combined Kani regression test.
+//! Address preconditions for the RAPx demo.
 
 /// # Safety
 /// The address must be nonzero and aligned for a `u32`.
