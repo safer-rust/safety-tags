@@ -14,31 +14,6 @@ pub enum AddressPredicate {
 }
 
 impl AddressPredicate {
-    /// Interpret the declared comparison for both assumptions and obligations.
-    /// Only a remainder needs a resolved, positive alignment.
-    pub fn evaluate<D: crate::formula::Logic>(
-        self,
-        d: &D,
-        address: &D::Int,
-        alignment: Option<&D::Int>,
-    ) -> Option<D::Bool>
-    where
-        D::Bool: std::ops::Not<Output = D::Bool>,
-    {
-        let remainder;
-        let (lhs, op) = match self {
-            Self::Address(cmp) => (address, cmp),
-            Self::Remainder(cmp) => {
-                remainder = d.remainder(address, alignment?)?;
-                (&remainder, cmp)
-            }
-        };
-        Some(match op {
-            Comparison::Eq(n) => d.equal(lhs, &d.constant(n)?),
-            Comparison::Ne(n) => !d.equal(lhs, &d.constant(n)?),
-        })
-    }
-
     pub const ZERO: Self = Self::Address(Comparison::Eq(0));
 
     /// Forms for which the VM can also use provenance and alignment facts.

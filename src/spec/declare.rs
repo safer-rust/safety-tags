@@ -40,7 +40,7 @@ macro_rules! define_properties {
             => $view:ident :: check;)+]
         : $role:ident $(| $other:ident)*;
     )*) => {
-        /// Safety predicates recognized by RAPx, including internal proof obligations.
+        /// Contract predicates and the additional forms used by the shared IR.
         #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
         pub enum PropertyKind {
             $(
@@ -55,8 +55,6 @@ macro_rules! define_properties {
             LoopEntryRangeEq,
             /// Disjointness of the initialized prefix of a reference array.
             NonOverlapPrefix,
-            /// Internal kind for the `Writable` hazard, synthesized from MIR and call effects.
-            WriteAccess,
         }
 
         impl PropertyKind {
@@ -65,7 +63,7 @@ macro_rules! define_properties {
                 match self {
                     $(Self::$kind => &[define_properties!(@role $role), $(define_properties!(@role $other)),*],)*
                     Self::Unknown => &[ContractKind::Precond],
-                    Self::LoopEntryRangeEq | Self::NonOverlapPrefix | Self::WriteAccess => &[],
+                    Self::LoopEntryRangeEq | Self::NonOverlapPrefix => &[],
                 }
             }
 

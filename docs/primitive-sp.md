@@ -33,7 +33,7 @@ In practice, a safety property may correspond to a precondition, an optional pre
 | ID  | Primitive SP | Meaning | Usage | Example API |
 |---|---|---|---|---|
 | I.1  | Align(p, T) | p \% alignment(T) = 0 | precond | [ptr::read()](https://doc.rust-lang.org/nightly/std/ptr/fn.read.html) | 
-| I.2  | Size(T, c) | sizeof(T) = c, c $\in$ \{num, unknown, any\} | option | [Layout::for_value_raw()](https://doc.rust-lang.org/nightly/std/alloc/struct.Layout.html#method.for_value_raw)  | 
+| I.2  | Size(T, n) | sizeof(T) = n bytes | precond, option | `Size(u32, 4)` |
 |      | - | - | precond | [NonNull::offset_from](https://doc.rust-lang.org/core/ptr/struct.NonNull.html#method.offset_from)  | 
 | I.3  | NoPadding(T)  | padding(T) = 0 | precond  | [intrinsics::raw_eq()](https://doc.rust-lang.org/std/intrinsics/fn.raw_eq.html) |
 | II.1  | NonNull(p) | p!= 0 | precond  | [NonNull::new_unchecked()](https://doc.rust-lang.org/std/ptr/struct.NonNull.html#method.new_unchecked) |
@@ -51,7 +51,7 @@ In practice, a safety property may correspond to a precondition, an optional pre
 | III.6  | Typed(p, T) | *p $\models$ TypeInvariant(T) | precond | [Rc::from_raw()](https://doc.rust-lang.org/beta/std/rc/struct.Rc.html#method.from_raw) |
 | III.7  | Uninit(T) | T permits an uninitialized value | hazard | [mem::uninitialized()](https://doc.rust-lang.org/std/mem/fn.uninitialized.html) |
 | IV.1  | Owning(p) | ownership(*p) = none | precond | [Box::from_raw()](https://doc.rust-lang.org/std/boxed/struct.Box.html#method.from_raw)  |
-| IV.2  | Alias(p1, p2) | p1 = p2 | hazard | [pointer::as_mut()](https://doc.rust-lang.org/std/primitive.pointer.html#method.as_mut) |
+| IV.2  | Alias(p) | Track conflicting uses of p | hazard | [pointer::as_mut()](https://doc.rust-lang.org/std/primitive.pointer.html#method.as_mut) |
 | IV.3  | Alive(p, l) | lifetime(*p) $\ge$ l | precond | [AtomicPtr::from_ptr()](https://doc.rust-lang.org/std/sync/atomic/struct.AtomicPtr.html#method.from_ptr)  |
 | V.1  | Pinned(p, l) | $$\forall t \in 0..l, \\&(*p)_0 = p_t$$ | hazard | [Pin::new_unchecked()](https://doc.rust-lang.org/std/pin/struct.Pin.html#method.new_unchecked)  |
 | V.2  | NonVolatile(p, T, len) | $$\nexists \text{ another thread } tid, tid.\text{write}(p, p+\text{sizeof}(T)*\text{len})$$ | precond | [ptr::read()](https://doc.rust-lang.org/std/ptr/fn.read.html) |
@@ -67,8 +67,8 @@ In practice, a safety property may correspond to a precondition, an optional pre
 |---|---|---|---|---|   
 | [Valid pointer](https://doc.rust-lang.org/nightly/std/ptr/index.html) | ValidPtr(p, T, len) | NonNull(p) && (ZST(T) \|\| len == 0 \|\| Deref(p, T, len) ) | precond | [ptr::read<T>()](https://doc.rust-lang.org/nightly/std/ptr/fn.read.html)  |
 | Dereferenceable | Deref(p, T, len) | Allocated(p, T, len, *) && InBound(p, T, len) | precond | only used to define valid pointers |
-| Valid pointer to reference conversion | Ptr2Ref(p, T) | Init(p, T, 1) && ValidPtr(p, T, 1) && Align(p, T) && Alias(p, ret) | precond, hazard | [NonNull::as_ref()](https://doc.rust-lang.org/nightly/std/ptr/struct.NonNull.html#method.as_ref) |
-| Valid pointer to `MaybeUninit` reference | Ptr2RefUninit(p, T) | Typed(p, T) && ValidPtr(p, T, 1) && Align(p, T) && Alias(p, ret) | precond, hazard | [NonNull::as_uninit_ref()](https://doc.rust-lang.org/nightly/std/ptr/struct.NonNull.html#method.as_uninit_ref) |
+| Valid pointer to reference conversion | Ptr2Ref(p, T) | Init(p, T, 1) && ValidPtr(p, T, 1) && Align(p, T) && Alias(p) | precond, hazard | [NonNull::as_ref()](https://doc.rust-lang.org/nightly/std/ptr/struct.NonNull.html#method.as_ref) |
+| Valid pointer to `MaybeUninit` reference | Ptr2RefUninit(p, T) | Typed(p, T) && ValidPtr(p, T, 1) && Align(p, T) && Alias(p) | precond, hazard | [NonNull::as_uninit_ref()](https://doc.rust-lang.org/nightly/std/ptr/struct.NonNull.html#method.as_uninit_ref) |
 | Layout Consistency | Layout(p, layout) | ValidNum(rem(p, layout.align), 0) && Allocated(p, u8, layout.size, heap) | precond | [GlobalAlloc::realloc()](https://doc.rust-lang.org/nightly/std/alloc/trait.GlobalAlloc.html#method.realloc) | 
 
 ### 2.3 Synonymous SPs used in Rustdoc
@@ -96,17 +96,15 @@ Example APIs: [ptr::read()](https://doc.rust-lang.org/nightly/std/ptr/fn.read.ht
 #### 3.1.2 Size 
 The size of a value is the offset in bytes between successive elements in an array with that item type including alignment padding. It is always a multiple of its alignment (including 0), i.e., $\text{sizeof}(T) \\% \text{alignment}(T)=0$. We can represent the size-related properties as below:
 
-**psp I.2 Size(T, c)**:
+**psp I.2 Size(T, n)**
 
-$$\text{sizeof}(T) = c \land c \in \{\text{num}, \text{unknown}, \text{any}\}$$
+`Size(T, n)` requires exactly `n` bytes. The compound tag `ZST(T)` expands
+to `Size(T, 0)`, and `NonZST(T)` expands to `ValidNum(size_of(T) != 0)`.
+Use `Trait(T, Sized)` to express the Rust trait bound.
 
-For example, not all types are statically sized, such as slices and trait objects. Therefore, a safety property may require the size of a type `T` can be determined during compiling time. We can represent the property as `Size(T, any)`. This is generally employed as an optional property.
-
-Example API: [Layout::for_value_raw()](https://doc.rust-lang.org/nightly/std/alloc/struct.Layout.html#method.for_value_raw)
-
-The compound tag `ZST(T)` expands to `Size(T, 0)` and requires `T` to occupy zero bytes.
-
-Example APIs: [NonNull::offset_from()](https://doc.rust-lang.org/core/ptr/struct.NonNull.html#method.offset_from), [pointer::sub_ptr()](https://doc.rust-lang.org/beta/std/primitive.pointer.html#method.sub_ptr)
+The intrinsic `core::intrinsics::ptr_offset_from` requires `NonZST(T)`.
+The public [offset_from](https://doc.rust-lang.org/std/primitive.pointer.html#method.offset_from)
+method checks the size before calling the intrinsic and panics for zero-sized types.
 
 #### 3.1.3 Padding 
 Padding refers to the unused space inserted between successive elements in an array to ensure proper alignment. Padding is taken into account when calculating the size of each element. For example, the following data structure includes 1 byte of padding, resulting in a total size of 4 bytes.
@@ -258,13 +256,12 @@ $$\text{ownership}(*p) = none $$
 Example APIs: [Box::from_raw()](https://doc.rust-lang.org/std/boxed/struct.Box.html#method.from_raw), [ptr::read()](https://doc.rust-lang.org/std/ptr/fn.read.html), [ptr::read_volatile()](https://doc.rust-lang.org/std/ptr/fn.read_volatile.html), [FromRawFd::from_raw_fd()](https://doc.rust-lang.org/std/os/fd/trait.FromRawFd.html#tymethod.from_raw_fd), [UdpSocket::from_raw_socket()](https://doc.rust-lang.org/std/net/struct.UdpSocket.html#method.from_raw_socket)
 
 #### 3.4.2 Alias
-There are six types of pointers to a value x, depending on the mutability and ownership, i.e., owner, mutable owner, reference, mutable reference, raw pointer, mutable raw pointer. The exclusive mutability principle of Rust requires that if a value has a mutable alias at one program point, it must not have other aliases at that program point. Otherwise, it may incur unsafe status. We need to track the particular unsafe status and avoid unsafe behaviors.
 
-**psp IV.2 Alias(p1, p2)**:
+**psp IV.2 Alias(p)**
 
-p1 and p2 are **aliases of each other** — i.e., they refer to the same memory. When used as a hazard annotation on an unsafe API, this declares that calling the API creates or exposes an aliasing relationship between the two specified places (e.g., between a raw pointer argument and the returned reference, as in `ptr::as_mut`). Incautious use of this aliasing may violate Rust's exclusive mutability principle and lead to undefined behavior.
+`Alias(p)` identifies the source of a potential conflict. Two shared references can coexist. A mutable borrow requires exclusive access to its range. When ownership passes to a new owner, subsequent access through the original pointer can also cause a conflict.
 
-$$p1 = p2 $$
+RAPx infers this hazard for recognized borrows, ownership transfers and value reads. Use an explicit hazard for opaque operations such as foreign calls. A declaration identifies the source but does not describe how long foreign code retains the pointer.
 
 Example APIs: [pointer.as_mut()](https://doc.rust-lang.org/std/primitive.pointer.html#method.as_mut), [pointer.as_ref()](https://doc.rust-lang.org/std/primitive.pointer.html#method.as_ref-1), [pointer.as_ref_unchecked()](https://doc.rust-lang.org/std/primitive.pointer.html#method.as_ref_unchecked-1)
 

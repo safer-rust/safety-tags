@@ -62,6 +62,7 @@ pub fn tag(input: TokenStream) -> TokenStream {
 
 mod check_requests;
 mod compound;
+mod requires;
 mod rust_tag;
 
 /// Generate typed host-facing operand views from marked property declarations.
@@ -84,3 +85,19 @@ pub fn define_compounds(input: TokenStream) -> TokenStream {
 
 #[cfg(test)]
 mod tests;
+
+/// Declare a precondition for RAPx and Kani.
+///
+/// Stack one attribute per condition. Supported forms are `Align(p, T)`,
+/// `Align(p)`, `Null(p)`, `NonNull(p)`, `Size(T, bytes)`, `ZST(T)`, `NonZST(T)`,
+/// `ValidNum(condition, ...)` and `ValidSimdMask(mask)`. Kani builds expand each
+/// attribute to a function contract and need `-Z function-contracts`.
+/// Comparisons may omit `ValidNum`, as in `requires(n > 0, n <= limit)`.
+/// Other builds emit `#[safety::requires(...)]` and require the nightly
+/// `register_tool(safety)` declaration. No runtime check is inserted.
+#[proc_macro_attribute]
+pub fn requires(attr: TokenStream, item: TokenStream) -> TokenStream {
+    requires::expand(attr.into(), item.into())
+        .unwrap_or_else(syn::Error::into_compile_error)
+        .into()
+}

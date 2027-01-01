@@ -363,11 +363,26 @@ fn parse_property_head(input: ParseStream<'_>) -> SynResult<AttrProperty> {
     let fork = input.fork();
     if let Ok(expr) = fork.parse::<Expr>() {
         reject_bare_operation(&expr)?;
-        if let Some((head, args)) = safety_tags_syntax::inline_comparison(&expr)? {
+        if let Some((head, mut args)) = safety_tags_syntax::inline_comparison(&expr)? {
             use syn::parse::discouraged::Speculative;
             input.advance_to(&fork);
+            let tag = resolve_head(head)?;
+            if tag == "ValidNum" {
+                // Leave named arguments such as kind = "precond" for AttrProperty.
+                while input.peek(Token![,]) {
+                    let next = input.fork();
+                    next.parse::<Token![,]>()?;
+                    let term = next.parse::<Expr>()?;
+                    if matches!(term, Expr::Assign(_)) {
+                        break;
+                    }
+                    safety_tags_syntax::numeric::condition(&term)?;
+                    args.push(term);
+                    input.advance_to(&next);
+                }
+            }
             return Ok(AttrProperty {
-                tag: resolve_head(head)?,
+                tag,
                 args,
                 kind: None,
                 condition: None,

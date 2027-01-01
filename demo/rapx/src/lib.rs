@@ -15,3 +15,12 @@ unsafe impl SliceIndex for usize {
         *self < len
     }
 }
+
+#[path = "../../address.rs"]
+mod address;
+
+#[rapx::verify]
+pub fn aligned_word(word: &u32) -> usize {
+    // SAFETY: A reference to a u32 has a nonzero, suitably aligned address.
+    unsafe { address::word_address(core::ptr::from_ref(word).cast()) }
+}

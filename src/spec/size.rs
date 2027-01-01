@@ -1,25 +1,40 @@
 use super::Size;
-use super::helpers::order_predicates;
 use crate::ir::ContractExpr;
-order_predicates! {
-    impl Size {
-        /// Compare a resolved type size with the requested byte count.
-        pub const fn check_bytes(actual: u64, expected: u64) -> bool {
-            actual == expected
-        }
-        => Size::bytes, bytes_expr;
+
+impl Size {
+    /// Compare a resolved type size with the requested byte count.
+    pub const fn check_bytes(actual: u64, expected: u64) -> bool {
+        actual == expected
+    }
+
+    /// Substitute side-effect-free operands into the Rust specification.
+    pub fn bytes_expr(actual: &syn::Expr, expected: &syn::Expr) -> syn::Expr {
+        syn::parse_quote!((#actual) == (#expected))
+    }
+}
+
+/// The compound tag `ZST(T)` is equivalent to `Size(T, 0)`.
+pub struct ZST;
+
+impl ZST {
+    pub const fn check<T>() -> bool {
+        Size::check::<T>(0)
+    }
+}
+
+/// The compound tag `NonZST(T)` requires a nonzero byte count.
+pub struct NonZST;
+
+impl NonZST {
+    pub const fn check<T>() -> bool {
+        !ZST::check::<T>()
     }
 }
 
 impl Size {
-    /// The historical `sized` keyword requires a known nonzero layout.
-    /// Missing layout alone does not prove `unsized`.
-    pub fn check_keyword(name: &str, bytes: Option<u64>, dynamically_sized: bool) -> Option<bool> {
-        match name {
-            "sized" => bytes.map(|n| n != 0),
-            "unsized" if dynamically_sized => Some(true),
-            _ => None,
-        }
+    /// Compare the Rust type's size with a byte count.
+    pub const fn check<T>(bytes: usize) -> bool {
+        size_of::<T>() == bytes
     }
 
     /// Every field must fit even when the complete layout is symbolic.
@@ -28,19 +43,12 @@ impl Size {
     }
 }
 
-impl<T, D, R> super::SizeBytesArgs<'_, T, D, R> {
+impl<T, D, R> super::SizeArgs<'_, T, D, R> {
     pub fn check(
         &self,
         size: impl FnOnce(&T) -> Option<u64>,
         bytes: impl FnOnce(&ContractExpr<T, D>) -> Option<u64>,
     ) -> Option<bool> {
         Some(Size::check_bytes(size(&self.t)?, bytes(self.bytes)?))
-    }
-}
-
-impl<T, D, R> super::SizeSizednessArgs<'_, T, D, R> {
-    pub fn check(&self, layout: impl FnOnce(&T) -> Option<(Option<u64>, bool)>) -> Option<bool> {
-        let (bytes, dynamic) = layout(&self.t)?;
-        Size::check_keyword(self.sizedness, bytes, dynamic)
     }
 }

@@ -1,7 +1,7 @@
 //! TODO: Complete these checks. RAPx still assumes nonvolatile memory and does not track
 //! open descriptors, pinning or synchronization order.
 
-use super::{AtomicUpdate, Contains, NoInternalMut, NonVolatile, Opened, Pinned, RefSend};
+use super::{AtomicUpdate, Contains, NoInternalMut, Opened, Pinned, RefSend};
 
 impl NoInternalMut {
     /// Checked when neither plain writes nor atomic updates are allowed.
@@ -21,14 +21,6 @@ impl AtomicUpdate {
             Contains::Yes => Some(atomic_update() && !plain_write()),
             other => RefSend::check(other),
         }
-    }
-}
-
-impl NonVolatile {
-    /// Accepts the precondition without inspecting memory or tracking volatile accesses.
-    pub const fn check_nothing() -> bool {
-        // TODO: Replace this assumption with a check over volatile access evidence.
-        true
     }
 }
 

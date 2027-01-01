@@ -210,11 +210,6 @@ impl PropertySpec {
             }
             let arg = &args[i];
             match self.kind {
-                PropertyKind::Size => {
-                    let keyword = matches!(arg, syn::Expr::Path(path)
-                        if path.path.is_ident("sized") || path.path.is_ident("unsized"));
-                    role == if keyword { Ident } else { Expr }
-                }
                 PropertyKind::Allocated => role == Expr,
                 _ => accepts(arg, role),
             }
@@ -368,25 +363,11 @@ impl<'a, T, D, R> NamedPropertyArgs<'a, T, D, R> {
     }
 }
 
-// Standard library JSON still names missing contracts explicitly.
-static UNRESOLVED: PropertySpec = PropertySpec {
-    tag: "TobeSpecified",
-    kind: PropertyKind::Unknown,
-    forms: &[],
-    parameter_names: &[],
-    lowerings: &[],
-    contract_kind: ContractKind::Precond,
-};
-
-fn lookup_specs() -> impl Iterator<Item = &'static PropertySpec> {
-    SPECS.iter().chain(std::iter::once(&UNRESOLVED))
-}
-
 pub fn find_spec(name: &str) -> Option<&'static PropertySpec> {
-    lookup_specs().find(|s| s.tag == name)
+    SPECS.iter().find(|s| s.tag == name)
 }
 
 /// The first tag name that maps to `kind` (the inverse of [`find_spec`]).
 pub fn tag_name_for_kind(kind: PropertyKind) -> Option<&'static str> {
-    lookup_specs().find(|s| s.kind == kind).map(|s| s.tag)
+    SPECS.iter().find(|s| s.kind == kind).map(|s| s.tag)
 }

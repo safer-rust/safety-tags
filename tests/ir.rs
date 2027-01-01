@@ -229,8 +229,8 @@ impl Numbers<&'static str, ()> for Scope {
     fn place(&self, expr: &Expr) -> Option<E<&'static str, ()>> {
         bind::parse_named_place(expr).map(E::Place)
     }
-    fn ty(&self, _: &syn::Ident) -> Option<&'static str> {
-        None
+    fn ty(&self, id: &syn::Ident) -> Option<&'static str> {
+        (id == "T").then_some("explicit")
     }
     fn limit(&self, _: &syn::Ident, _: &syn::Ident) -> Option<E<&'static str, ()>> {
         None
@@ -293,6 +293,74 @@ fn subslice_transmute_unwraps_one_element_layer() {
     assert_eq!(element(&parse_quote!([Slice])), Some("[T]"));
     assert_eq!(element(&parse_quote!(T)), Some("T"));
     assert_eq!(element(&parse_quote!(Unknown)), None);
+}
+
+#[test]
+fn valid_num_preserves_boolean_groups_and_rejects_missing_terms() {
+    use bind::Signature;
+    let bind = |terms: &[Expr]| Scope.call("ValidNum", terms);
+    let p = bind(&[parse_quote!(Arg_0 < 3 || Arg_0 > 5 && Arg_0 <= 9)]).unwrap();
+    assert_eq!(p[0].disjuncts().len(), 2);
+    assert_eq!(p[0].disjuncts()[1].conjuncts().len(), 2);
+    let p = bind(&[
+        parse_quote!(Arg_0 < 3 || Arg_0 > 5),
+        parse_quote!(Arg_0 <= 9),
+    ])
+    .unwrap();
+    assert_eq!(p[0].conjuncts()[0].disjuncts().len(), 2);
+    assert!(bind(&[parse_quote!(Arg_0 < 3 || Arg_0)]).is_err());
+    assert!(bind(&[parse_quote!(Arg_0 < 3 && unknown > 4)]).is_err());
+    assert!(bind(&[]).is_err());
+}
+
+#[test]
+fn character_contracts_cover_the_documented_boundaries() {
+    use bind::Signature;
+    use spec::{CheckRequest, ComparisonOperands};
+    let check = |path: &str, param: &str, value: u32| {
+        let entry = &json::requirements(path).unwrap()[0];
+        let mut args = entry.parse_args(None).unwrap();
+        for expr in &mut args {
+            safety_tags_syntax::substitute(expr, &[param.into()], &[parse_quote!(Arg_0)]).unwrap();
+        }
+        let props = Scope.call(&entry.tag, &args).unwrap();
+        let resolve = |e: &E<&str, ()>| match e {
+            E::Place(_) => Some(u128::from(value)),
+            E::Const(n) => Some(*n),
+            _ => None,
+        };
+        props[0].check(|request| {
+            let CheckRequest::ValidNum(args) = request else {
+                return None;
+            };
+            args.check(|pred| {
+                Some(ComparisonOperands {
+                    lhs: resolve(&pred.lhs)?,
+                    rhs: resolve(&pred.rhs)?,
+                    exclusive_end: false,
+                })
+            })
+        })
+    };
+    for path in [
+        "core::char::from_u32_unchecked",
+        "core::char::convert::from_u32_unchecked",
+        "core::char::methods::from_u32_unchecked",
+    ] {
+        for n in [0, 0xD7FF, 0xD800, 0xDFFF, 0xE000, 0x10FFFF, 0x110000] {
+            assert_eq!(check(path, "i", n), Some(char::from_u32(n).is_some()));
+        }
+    }
+    for n in [0, 9, 10, 64, 65, 127, 128] {
+        assert_eq!(
+            check("core::ascii::ascii_char::digit_unchecked", "d", n),
+            Some(n <= 64)
+        );
+        assert_eq!(
+            check("core::ascii::ascii_char::from_u8_unchecked", "b", n),
+            Some(n <= 127)
+        );
+    }
 }
 
 #[test]
@@ -502,7 +570,7 @@ fn std_alias_binds_only_the_source() {
             }
         }
         aliases.retain(|p| p.tag == "Alias");
-        assert!(!aliases.is_empty(), "{api}");
+        assert_eq!(aliases.len(), 1, "{api}");
         for alias in aliases {
             let args = alias.parse_args(Some(&names)).unwrap();
             let mut prop: Prop = bind::primitive(
@@ -703,6 +771,18 @@ fn zst_expands_to_zero_bytes() {
     assert_eq!(zst[0].origin().unwrap().name, "ZST");
     zst[0].clear_origin();
     assert_eq!(zst, size);
+}
+
+#[test]
+fn non_zst_expands_to_a_nonzero_size_comparison() {
+    use bind::Signature;
+    let mut props = Scope.call("NonZST", &[parse_quote!(T)]).unwrap();
+    let expected = Scope
+        .call("ValidNum", &[parse_quote!(size_of(T) != 0)])
+        .unwrap();
+    assert_eq!(props[0].origin().unwrap().name, "NonZST");
+    props[0].clear_origin();
+    assert_eq!(props, expected);
 }
 
 #[test]
@@ -915,7 +995,7 @@ fn runtime_alignment_uses_the_address_and_the_requested_byte_alignment() {
 #[test]
 fn pointer_tags_infer_before_overload_selection_and_expansion() {
     use bind::Signature;
-    for tag in ["Align", "Allocated", "InBound", "Typed", "Init"] {
+    for tag in ["Align", "Allocated", "InBound", "Typed", "Init", "Writable"] {
         let fact = Scope.call(tag, &[parse_quote!(Arg_0)]).unwrap();
         assert_eq!(fact[0].try_type_arg_at(1), Some("node"));
         let explicit = Scope

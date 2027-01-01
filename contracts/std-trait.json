@@ -372,14 +372,7 @@
   "std::os::unix::process::CommandExt": {
     "methods": {
       "before_exec": {
-        "requires": [
-          {
-            "tag": "TobeSpecified",
-            "args": [
-              "self"
-            ]
-          }
-        ]
+        "requires": []
       }
     }
   },

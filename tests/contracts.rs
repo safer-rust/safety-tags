@@ -48,13 +48,9 @@ fn property_tags_round_trip() {
         assert_eq!(find_spec(spec.tag).unwrap().kind, spec.kind);
         assert_eq!(tag_name_for_kind(spec.kind), Some(spec.tag));
     }
-    assert_eq!(
-        find_spec("TobeSpecified").unwrap().kind,
-        PropertyKind::Unknown
-    );
-    assert!(find_spec("Writable").is_none());
+    assert!(tag_name_for_kind(PropertyKind::Unknown).is_none());
+    assert_eq!(find_spec("Writable").unwrap().kind, PropertyKind::Writable);
     assert!(find_spec("WriteAccess").is_none());
-    assert!(tag_name_for_kind(PropertyKind::WriteAccess).is_none());
 }
 
 #[test]
@@ -195,7 +191,7 @@ fn keywords_and_named_arguments_disambiguate_same_arity_calls() {
     };
     assert_eq!(
         select("Size", syn::parse_quote!(T, sized)),
-        Ok(&[Ty, Ident][..])
+        Ok(&[Ty, Expr][..])
     );
     assert_eq!(select("Size", syn::parse_quote!(T, n)), Ok(&[Ty, Expr][..]));
     assert_eq!(
@@ -403,6 +399,12 @@ fn inline_comparisons_reuse_tag_definitions() {
         ("size_of(T) == n", "Size(T, n)"),
         ("p.addr() % align_of(T) == 0", "Align(p, T)"),
         ("n <= 42", "ValidNum(n <= 42)"),
+        ("n > 0 && n < 9", "ValidNum(n > 0 && n < 9)"),
+        ("n == 0 || 8 / n <= 8", "ValidNum(n == 0 || 8 / n <= 8)"),
+        (
+            r#"n > 0, n == 8, kind = "precond""#,
+            r#"ValidNum(n > 0, n == 8), kind = "precond""#,
+        ),
         ("mem(slot).addr() != 0", "NonNull(mem(slot))"),
     ] {
         let parse = |s: &str| {
@@ -413,6 +415,7 @@ fn inline_comparisons_reuse_tag_definitions() {
         let (a, b) = (parse(inline), parse(explicit));
         assert_eq!(a.tag, b.tag);
         assert_eq!(a.args, b.args);
+        assert_eq!(a.kind, b.kind);
     }
     let p = parse_rapx_attr(
         "#[rapx::ensures(return.addr() != 0 if p.addr() != 0)]",
@@ -533,6 +536,31 @@ fn variadic_calls_preserve_interval_and_conjunction_syntax() {
             call.args.len()
         );
     }
+}
+
+#[test]
+fn offset_from_checks_nonzero_size_only_at_the_intrinsic() {
+    use safety_tags::json::requirements;
+
+    // Public methods panic on ZSTs before calling the intrinsic.
+    for owner in ["const_ptr", "mut_ptr", "non_null"] {
+        let path = format!("core::ptr::{owner}::offset_from");
+        let entries = requirements(&path).unwrap();
+        assert!(entries.iter().any(|p| p.tag == "InBound"), "{path}");
+        assert!(
+            entries
+                .iter()
+                .all(|p| !matches!(p.tag.as_str(), "Size" | "NonZST")),
+            "{path}"
+        );
+    }
+
+    let intrinsic = requirements("core::intrinsics::ptr_offset_from").unwrap();
+    assert!(
+        intrinsic
+            .iter()
+            .any(|p| p.tag == "NonZST" && p.args == ["T"])
+    );
 }
 
 #[test]

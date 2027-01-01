@@ -2,22 +2,46 @@ use super::{Align, NonNull, Null};
 use crate::ir::PropertyArg;
 
 impl Null {
+    /// Check the data pointer without dereferencing it.
+    pub const fn check<T: ?Sized>(p: *const T) -> bool {
+        p.is_null()
+    }
+
     /// Test the resolved data address, ignoring pointer metadata.
-    pub const fn check(address: u64) -> bool {
+    pub const fn check_address(address: u64) -> bool {
         address == 0
     }
 }
 
 impl NonNull {
+    /// A non-null pointer may still be dangling.
+    pub const fn check<T: ?Sized>(p: *const T) -> bool {
+        !Null::check(p)
+    }
+
     /// A nonzero address alone does not establish a live allocation.
-    pub const fn check(address: u64) -> bool {
-        !Null::check(address)
+    pub const fn check_address(address: u64) -> bool {
+        !Null::check_address(address)
     }
 }
 
 impl Align {
-    /// A missing or zero alignment cannot establish an alignment obligation.
-    pub fn check(address: u64, alignment: u64) -> Option<bool> {
+    /// Check `Align(p, T)` without dereferencing `p`. The source pointer may
+    /// have a different pointee type. A null address satisfies alignment.
+    ///
+    /// ```
+    /// use safety_tags::spec::Align;
+    ///
+    /// let words = [0_u32; 2];
+    /// let p: *const u8 = words.as_ptr().cast();
+    /// assert!(Align::check::<u32>(p));
+    /// ```
+    pub fn check<T>(p: *const impl Sized) -> bool {
+        p.cast::<T>().is_aligned()
+    }
+
+    /// Check a resolved address and byte alignment. Zero alignment returns `None`.
+    pub fn check_address(address: u64, alignment: u64) -> Option<bool> {
         Some(address.checked_rem(alignment)? == 0)
     }
 }
@@ -28,7 +52,7 @@ impl<T, D, R> super::NullArgs<'_, T, D, R> {
         &self,
         address: impl FnOnce(&PropertyArg<T, D, R>) -> Option<u64>,
     ) -> Option<bool> {
-        Some(Null::check(address(self.p)?))
+        Some(Null::check_address(address(self.p)?))
     }
 }
 
@@ -38,7 +62,7 @@ impl<T, D, R> super::NonNullArgs<'_, T, D, R> {
         &self,
         address: impl FnOnce(&PropertyArg<T, D, R>) -> Option<u64>,
     ) -> Option<bool> {
-        Some(NonNull::check(address(self.p)?))
+        Some(NonNull::check_address(address(self.p)?))
     }
 }
 
@@ -49,6 +73,6 @@ impl<T, D, R> super::AlignArgs<'_, T, D, R> {
         address: impl FnOnce(&PropertyArg<T, D, R>) -> Option<u64>,
         alignment: impl FnOnce(&T) -> Option<u64>,
     ) -> Option<bool> {
-        Align::check(address(self.p)?, alignment(&self.t)?)
+        Align::check_address(address(self.p)?, alignment(&self.t)?)
     }
 }

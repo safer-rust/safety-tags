@@ -25,11 +25,6 @@ pub trait Logic {
         (value == 0).then(|| self.zero())
     }
 
-    /// Used by `Align` with a positive alignment. Return `None` if unsupported.
-    fn remainder(&self, _address: &Self::Int, _alignment: &Self::Int) -> Option<Self::Int> {
-        None
-    }
-
     /// Used by `ValidString` on the complete sequence in read order.
     /// Hosts can delegate to [`crate::strings::valid_utf8`].
     fn utf8_valid(&self, _bytes: &[Self::Int]) -> Option<Self::Bool> {

@@ -161,7 +161,7 @@
     {
       "tag": "ValidNum",
       "args": [
-        "48 <= b && b <= 57"
+        "d <= 64"
       ]
     }
   ],
@@ -169,7 +169,7 @@
     {
       "tag": "ValidNum",
       "args": [
-        "0 <= b && b <= 127"
+        "b <= 127"
       ]
     }
   ],
@@ -745,13 +745,6 @@
       ]
     },
     {
-      "tag": "Alias",
-      "kind": "hazard",
-      "args": [
-        "src"
-      ]
-    },
-    {
       "any": [
         {
           "tag": "Trait",
@@ -795,13 +788,6 @@
       ]
     },
     {
-      "tag": "Alias",
-      "kind": "hazard",
-      "args": [
-        "src"
-      ]
-    },
-    {
       "any": [
         {
           "tag": "Trait",
@@ -840,24 +826,6 @@
         "dst",
         "T",
         "count"
-      ]
-    },
-    {
-      "any": [
-        {
-          "tag": "Trait",
-          "kind": "option",
-          "args": [
-            "T",
-            "Copy"
-          ]
-        },
-        {
-          "tag": "Alias",
-          "args": [
-            "src"
-          ]
-        }
       ]
     }
   ],
@@ -1206,90 +1174,20 @@
     }
   ],
 
-  "core::intrinsics::atomic_fence": [
-    {
-      "tag": "ValidNum",
-      "args": ["0 == 0"]
-    }
-  ],
-  "core::intrinsics::atomic_singlethreadfence": [
-    {
-      "tag": "ValidNum",
-      "args": ["0 == 0"]
-    }
-  ],
-  "core::intrinsics::simd::simd_add": [
-    {
-      "tag": "ValidNum",
-      "args": ["0 == 0"]
-    }
-  ],
-  "core::intrinsics::simd::simd_sub": [
-    {
-      "tag": "ValidNum",
-      "args": ["0 == 0"]
-    }
-  ],
-  "core::intrinsics::simd::simd_mul": [
-    {
-      "tag": "ValidNum",
-      "args": ["0 == 0"]
-    }
-  ],
-  "core::intrinsics::simd::simd_saturating_add": [
-    {
-      "tag": "ValidNum",
-      "args": ["0 == 0"]
-    }
-  ],
-  "core::intrinsics::simd::simd_saturating_sub": [
-    {
-      "tag": "ValidNum",
-      "args": ["0 == 0"]
-    }
-  ],
-  "core::intrinsics::simd::simd_eq": [
-    {
-      "tag": "ValidNum",
-      "args": ["0 == 0"]
-    }
-  ],
-  "core::intrinsics::simd::simd_ne": [
-    {
-      "tag": "ValidNum",
-      "args": ["0 == 0"]
-    }
-  ],
-  "core::intrinsics::simd::simd_lt": [
-    {
-      "tag": "ValidNum",
-      "args": ["0 == 0"]
-    }
-  ],
-  "core::intrinsics::simd::simd_le": [
-    {
-      "tag": "ValidNum",
-      "args": ["0 == 0"]
-    }
-  ],
-  "core::intrinsics::simd::simd_gt": [
-    {
-      "tag": "ValidNum",
-      "args": ["0 == 0"]
-    }
-  ],
-  "core::intrinsics::simd::simd_ge": [
-    {
-      "tag": "ValidNum",
-      "args": ["0 == 0"]
-    }
-  ],
-  "core::intrinsics::simd::simd_splat": [
-    {
-      "tag": "ValidNum",
-      "args": ["0 == 0"]
-    }
-  ],
+  "core::intrinsics::atomic_fence": [],
+  "core::intrinsics::atomic_singlethreadfence": [],
+  "core::intrinsics::simd::simd_add": [],
+  "core::intrinsics::simd::simd_sub": [],
+  "core::intrinsics::simd::simd_mul": [],
+  "core::intrinsics::simd::simd_saturating_add": [],
+  "core::intrinsics::simd::simd_saturating_sub": [],
+  "core::intrinsics::simd::simd_eq": [],
+  "core::intrinsics::simd::simd_ne": [],
+  "core::intrinsics::simd::simd_lt": [],
+  "core::intrinsics::simd::simd_le": [],
+  "core::intrinsics::simd::simd_gt": [],
+  "core::intrinsics::simd::simd_ge": [],
+  "core::intrinsics::simd::simd_splat": [],
   "core::intrinsics::simd::simd_extract": [
     {
       "tag": "ValidNum",
@@ -1314,480 +1212,95 @@
       "args": ["Arg_1 < len(Arg_0)"]
     }
   ],
-  "core::intrinsics::simd::simd_and": [
-    {
-      "tag": "ValidNum",
-      "args": ["0 == 0"]
-    }
-  ],
-  "core::intrinsics::simd::simd_or": [
-    {
-      "tag": "ValidNum",
-      "args": ["0 == 0"]
-    }
-  ],
-  "core::intrinsics::simd::simd_xor": [
-    {
-      "tag": "ValidNum",
-      "args": ["0 == 0"]
-    }
-  ],
-  "core::intrinsics::simd::simd_neg": [
-    {
-      "tag": "ValidNum",
-      "args": ["0 == 0"]
-    }
-  ],
-  "core::intrinsics::simd::simd_as": [
-    {
-      "tag": "ValidNum",
-      "args": ["0 == 0"]
-    }
-  ],
-  "core::intrinsics::simd::simd_bswap": [
-    {
-      "tag": "ValidNum",
-      "args": ["0 == 0"]
-    }
-  ],
-  "core::intrinsics::simd::simd_bitreverse": [
-    {
-      "tag": "ValidNum",
-      "args": ["0 == 0"]
-    }
-  ],
-  "core::intrinsics::simd::simd_ctlz": [
-    {
-      "tag": "ValidNum",
-      "args": ["0 == 0"]
-    }
-  ],
-  "core::intrinsics::simd::simd_ctpop": [
-    {
-      "tag": "ValidNum",
-      "args": ["0 == 0"]
-    }
-  ],
-  "core::intrinsics::simd::simd_cttz": [
-    {
-      "tag": "ValidNum",
-      "args": ["0 == 0"]
-    }
-  ],
-  "core::intrinsics::simd::simd_fabs": [
-    {
-      "tag": "ValidNum",
-      "args": ["0 == 0"]
-    }
-  ],
-  "core::intrinsics::simd::simd_minimum_number_nsz": [
-    {
-      "tag": "ValidNum",
-      "args": ["0 == 0"]
-    }
-  ],
-  "core::intrinsics::simd::simd_maximum_number_nsz": [
-    {
-      "tag": "ValidNum",
-      "args": ["0 == 0"]
-    }
-  ],
-  "core::intrinsics::simd::simd_ceil": [
-    {
-      "tag": "ValidNum",
-      "args": ["0 == 0"]
-    }
-  ],
-  "core::intrinsics::simd::simd_floor": [
-    {
-      "tag": "ValidNum",
-      "args": ["0 == 0"]
-    }
-  ],
-  "core::intrinsics::simd::simd_round": [
-    {
-      "tag": "ValidNum",
-      "args": ["0 == 0"]
-    }
-  ],
-  "core::intrinsics::simd::simd_round_ties_even": [
-    {
-      "tag": "ValidNum",
-      "args": ["0 == 0"]
-    }
-  ],
-  "core::intrinsics::simd::simd_trunc": [
-    {
-      "tag": "ValidNum",
-      "args": ["0 == 0"]
-    }
-  ],
-  "core::intrinsics::simd::simd_fsqrt": [
-    {
-      "tag": "ValidNum",
-      "args": ["0 == 0"]
-    }
-  ],
-  "core::intrinsics::simd::simd_fma": [
-    {
-      "tag": "ValidNum",
-      "args": ["0 == 0"]
-    }
-  ],
-  "core::intrinsics::simd::simd_relaxed_fma": [
-    {
-      "tag": "ValidNum",
-      "args": ["0 == 0"]
-    }
-  ],
-  "core::intrinsics::simd::simd_fsin": [
-    {
-      "tag": "ValidNum",
-      "args": ["0 == 0"]
-    }
-  ],
-  "core::intrinsics::simd::simd_fcos": [
-    {
-      "tag": "ValidNum",
-      "args": ["0 == 0"]
-    }
-  ],
-  "core::intrinsics::simd::simd_fexp": [
-    {
-      "tag": "ValidNum",
-      "args": ["0 == 0"]
-    }
-  ],
-  "core::intrinsics::simd::simd_fexp2": [
-    {
-      "tag": "ValidNum",
-      "args": ["0 == 0"]
-    }
-  ],
-  "core::intrinsics::simd::simd_flog10": [
-    {
-      "tag": "ValidNum",
-      "args": ["0 == 0"]
-    }
-  ],
-  "core::intrinsics::simd::simd_flog2": [
-    {
-      "tag": "ValidNum",
-      "args": ["0 == 0"]
-    }
-  ],
-  "core::intrinsics::simd::simd_flog": [
-    {
-      "tag": "ValidNum",
-      "args": ["0 == 0"]
-    }
-  ],
-  "core::intrinsics::simd::simd_reduce_add_ordered": [
-    {
-      "tag": "ValidNum",
-      "args": ["0 == 0"]
-    }
-  ],
-  "core::intrinsics::simd::simd_reduce_add_unordered": [
-    {
-      "tag": "ValidNum",
-      "args": ["0 == 0"]
-    }
-  ],
-  "core::intrinsics::simd::simd_reduce_mul_ordered": [
-    {
-      "tag": "ValidNum",
-      "args": ["0 == 0"]
-    }
-  ],
-  "core::intrinsics::simd::simd_reduce_mul_unordered": [
-    {
-      "tag": "ValidNum",
-      "args": ["0 == 0"]
-    }
-  ],
-  "core::intrinsics::simd::simd_reduce_max": [
-    {
-      "tag": "ValidNum",
-      "args": ["0 == 0"]
-    }
-  ],
-  "core::intrinsics::simd::simd_reduce_min": [
-    {
-      "tag": "ValidNum",
-      "args": ["0 == 0"]
-    }
-  ],
-  "core::intrinsics::simd::simd_reduce_and": [
-    {
-      "tag": "ValidNum",
-      "args": ["0 == 0"]
-    }
-  ],
-  "core::intrinsics::simd::simd_reduce_or": [
-    {
-      "tag": "ValidNum",
-      "args": ["0 == 0"]
-    }
-  ],
-  "core::intrinsics::simd::simd_reduce_xor": [
-    {
-      "tag": "ValidNum",
-      "args": ["0 == 0"]
-    }
-  ],
+  "core::intrinsics::simd::simd_and": [],
+  "core::intrinsics::simd::simd_or": [],
+  "core::intrinsics::simd::simd_xor": [],
+  "core::intrinsics::simd::simd_neg": [],
+  "core::intrinsics::simd::simd_as": [],
+  "core::intrinsics::simd::simd_bswap": [],
+  "core::intrinsics::simd::simd_bitreverse": [],
+  "core::intrinsics::simd::simd_ctlz": [],
+  "core::intrinsics::simd::simd_ctpop": [],
+  "core::intrinsics::simd::simd_cttz": [],
+  "core::intrinsics::simd::simd_fabs": [],
+  "core::intrinsics::simd::simd_minimum_number_nsz": [],
+  "core::intrinsics::simd::simd_maximum_number_nsz": [],
+  "core::intrinsics::simd::simd_ceil": [],
+  "core::intrinsics::simd::simd_floor": [],
+  "core::intrinsics::simd::simd_round": [],
+  "core::intrinsics::simd::simd_round_ties_even": [],
+  "core::intrinsics::simd::simd_trunc": [],
+  "core::intrinsics::simd::simd_fsqrt": [],
+  "core::intrinsics::simd::simd_fma": [],
+  "core::intrinsics::simd::simd_relaxed_fma": [],
+  "core::intrinsics::simd::simd_fsin": [],
+  "core::intrinsics::simd::simd_fcos": [],
+  "core::intrinsics::simd::simd_fexp": [],
+  "core::intrinsics::simd::simd_fexp2": [],
+  "core::intrinsics::simd::simd_flog10": [],
+  "core::intrinsics::simd::simd_flog2": [],
+  "core::intrinsics::simd::simd_flog": [],
+  "core::intrinsics::simd::simd_reduce_add_ordered": [],
+  "core::intrinsics::simd::simd_reduce_add_unordered": [],
+  "core::intrinsics::simd::simd_reduce_mul_ordered": [],
+  "core::intrinsics::simd::simd_reduce_mul_unordered": [],
+  "core::intrinsics::simd::simd_reduce_max": [],
+  "core::intrinsics::simd::simd_reduce_min": [],
+  "core::intrinsics::simd::simd_reduce_and": [],
+  "core::intrinsics::simd::simd_reduce_or": [],
+  "core::intrinsics::simd::simd_reduce_xor": [],
   "core::intrinsics::simd::simd_reduce_all": [
     {
-      "tag": "ValidNum",
-      "args": ["Arg_0 == Arg_0"]
+      "tag": "ValidSimdMask",
+      "args": ["Arg_0"]
     }
   ],
   "core::intrinsics::simd::simd_reduce_any": [
     {
-      "tag": "ValidNum",
-      "args": ["Arg_0 == Arg_0"]
+      "tag": "ValidSimdMask",
+      "args": ["Arg_0"]
     }
   ],
-  "core::intrinsics::simd::simd_arith_offset": [
-    {
-      "tag": "ValidNum",
-      "args": ["0 == 0"]
-    }
-  ],
-  "core::intrinsics::simd::simd_carryless_mul": [
-    {
-      "tag": "ValidNum",
-      "args": ["0 == 0"]
-    }
-  ],
-  "core::intrinsics::simd::simd_cast_ptr": [
-    {
-      "tag": "ValidNum",
-      "args": ["0 == 0"]
-    }
-  ],
-  "core::intrinsics::simd::simd_expose_provenance": [
-    {
-      "tag": "ValidNum",
-      "args": ["0 == 0"]
-    }
-  ],
-  "core::intrinsics::simd::simd_with_exposed_provenance": [
-    {
-      "tag": "ValidNum",
-      "args": ["0 == 0"]
-    }
-  ],
-  "core::intrinsics::simd::simd_shuffle": [
-    {
-      "tag": "ValidNum",
-      "args": ["0 == 0"]
-    }
-  ],
-  "core::intrinsics::simd::simd_select_bitmask": [
-    {
-      "tag": "ValidNum",
-      "args": ["0 == 0"]
-    }
-  ],
-  "core::intrinsics::ceil": [
-    {
-      "tag": "ValidNum",
-      "args": ["0 == 0"]
-    }
-  ],
-  "core::intrinsics::copysign": [
-    {
-      "tag": "ValidNum",
-      "args": ["0 == 0"]
-    }
-  ],
-  "core::intrinsics::copysignf32": [
-    {
-      "tag": "ValidNum",
-      "args": ["0 == 0"]
-    }
-  ],
-  "core::intrinsics::cos": [
-    {
-      "tag": "ValidNum",
-      "args": ["0 == 0"]
-    }
-  ],
-  "core::intrinsics::exp": [
-    {
-      "tag": "ValidNum",
-      "args": ["0 == 0"]
-    }
-  ],
-  "core::intrinsics::exp2": [
-    {
-      "tag": "ValidNum",
-      "args": ["0 == 0"]
-    }
-  ],
-  "core::intrinsics::fabs": [
-    {
-      "tag": "ValidNum",
-      "args": ["0 == 0"]
-    }
-  ],
-  "core::intrinsics::fadd_algebraic": [
-    {
-      "tag": "ValidNum",
-      "args": ["0 == 0"]
-    }
-  ],
-  "core::intrinsics::fdiv_algebraic": [
-    {
-      "tag": "ValidNum",
-      "args": ["0 == 0"]
-    }
-  ],
-  "core::intrinsics::floor": [
-    {
-      "tag": "ValidNum",
-      "args": ["0 == 0"]
-    }
-  ],
-  "core::intrinsics::fma": [
-    {
-      "tag": "ValidNum",
-      "args": ["0 == 0"]
-    }
-  ],
-  "core::intrinsics::fmul_algebraic": [
-    {
-      "tag": "ValidNum",
-      "args": ["0 == 0"]
-    }
-  ],
-  "core::intrinsics::fmuladd": [
-    {
-      "tag": "ValidNum",
-      "args": ["0 == 0"]
-    }
-  ],
-  "core::intrinsics::frem_algebraic": [
-    {
-      "tag": "ValidNum",
-      "args": ["0 == 0"]
-    }
-  ],
-  "core::intrinsics::fsub_algebraic": [
-    {
-      "tag": "ValidNum",
-      "args": ["0 == 0"]
-    }
-  ],
-  "core::intrinsics::log": [
-    {
-      "tag": "ValidNum",
-      "args": ["0 == 0"]
-    }
-  ],
-  "core::intrinsics::log10": [
-    {
-      "tag": "ValidNum",
-      "args": ["0 == 0"]
-    }
-  ],
-  "core::intrinsics::log2": [
-    {
-      "tag": "ValidNum",
-      "args": ["0 == 0"]
-    }
-  ],
-  "core::intrinsics::maximum": [
-    {
-      "tag": "ValidNum",
-      "args": ["0 == 0"]
-    }
-  ],
-  "core::intrinsics::maximum_number_nsz": [
-    {
-      "tag": "ValidNum",
-      "args": ["0 == 0"]
-    }
-  ],
-  "core::intrinsics::maximum_number_nsz_f32": [
-    {
-      "tag": "ValidNum",
-      "args": ["0 == 0"]
-    }
-  ],
-  "core::intrinsics::maximumf32": [
-    {
-      "tag": "ValidNum",
-      "args": ["0 == 0"]
-    }
-  ],
-  "core::intrinsics::minimum": [
-    {
-      "tag": "ValidNum",
-      "args": ["0 == 0"]
-    }
-  ],
-  "core::intrinsics::minimum_number_nsz": [
-    {
-      "tag": "ValidNum",
-      "args": ["0 == 0"]
-    }
-  ],
-  "core::intrinsics::minimum_number_nsz_f32": [
-    {
-      "tag": "ValidNum",
-      "args": ["0 == 0"]
-    }
-  ],
-  "core::intrinsics::minimumf32": [
-    {
-      "tag": "ValidNum",
-      "args": ["0 == 0"]
-    }
-  ],
-  "core::intrinsics::powf": [
-    {
-      "tag": "ValidNum",
-      "args": ["0 == 0"]
-    }
-  ],
-  "core::intrinsics::powi": [
-    {
-      "tag": "ValidNum",
-      "args": ["0 == 0"]
-    }
-  ],
-  "core::intrinsics::round": [
-    {
-      "tag": "ValidNum",
-      "args": ["0 == 0"]
-    }
-  ],
-  "core::intrinsics::round_ties_even": [
-    {
-      "tag": "ValidNum",
-      "args": ["0 == 0"]
-    }
-  ],
-  "core::intrinsics::sin": [
-    {
-      "tag": "ValidNum",
-      "args": ["0 == 0"]
-    }
-  ],
-  "core::intrinsics::sqrt": [
-    {
-      "tag": "ValidNum",
-      "args": ["0 == 0"]
-    }
-  ],
-  "core::intrinsics::trunc": [
-    {
-      "tag": "ValidNum",
-      "args": ["0 == 0"]
-    }
-  ],
+  "core::intrinsics::simd::simd_arith_offset": [],
+  "core::intrinsics::simd::simd_carryless_mul": [],
+  "core::intrinsics::simd::simd_cast_ptr": [],
+  "core::intrinsics::simd::simd_expose_provenance": [],
+  "core::intrinsics::simd::simd_with_exposed_provenance": [],
+  "core::intrinsics::simd::simd_shuffle": [],
+  "core::intrinsics::simd::simd_select_bitmask": [],
+  "core::intrinsics::ceil": [],
+  "core::intrinsics::copysign": [],
+  "core::intrinsics::copysignf32": [],
+  "core::intrinsics::cos": [],
+  "core::intrinsics::exp": [],
+  "core::intrinsics::exp2": [],
+  "core::intrinsics::fabs": [],
+  "core::intrinsics::fadd_algebraic": [],
+  "core::intrinsics::fdiv_algebraic": [],
+  "core::intrinsics::floor": [],
+  "core::intrinsics::fma": [],
+  "core::intrinsics::fmul_algebraic": [],
+  "core::intrinsics::fmuladd": [],
+  "core::intrinsics::frem_algebraic": [],
+  "core::intrinsics::fsub_algebraic": [],
+  "core::intrinsics::log": [],
+  "core::intrinsics::log10": [],
+  "core::intrinsics::log2": [],
+  "core::intrinsics::maximum": [],
+  "core::intrinsics::maximum_number_nsz": [],
+  "core::intrinsics::maximum_number_nsz_f32": [],
+  "core::intrinsics::maximumf32": [],
+  "core::intrinsics::minimum": [],
+  "core::intrinsics::minimum_number_nsz": [],
+  "core::intrinsics::minimum_number_nsz_f32": [],
+  "core::intrinsics::minimumf32": [],
+  "core::intrinsics::powf": [],
+  "core::intrinsics::powi": [],
+  "core::intrinsics::round": [],
+  "core::intrinsics::round_ties_even": [],
+  "core::intrinsics::sin": [],
+  "core::intrinsics::sqrt": [],
+  "core::intrinsics::trunc": [],
   "core::intrinsics::unaligned_volatile_load": [
     { "tag": "ValidPtr", "args": ["arg:0", "T"] },
     { "tag": "Init", "args": ["arg:0", "T"] }
@@ -1833,13 +1346,6 @@
       ]
     },
     {
-      "tag": "Alias",
-      "kind": "hazard",
-      "args": [
-        "src"
-      ]
-    },
-    {
       "any": [
         {
           "tag": "Trait",
@@ -1879,24 +1385,6 @@
         "T",
         "count"
       ]
-    },
-    {
-      "any": [
-        {
-          "tag": "Trait",
-          "kind": "option",
-          "args": [
-            "T",
-            "Copy"
-          ]
-        },
-        {
-          "tag": "Alias",
-          "args": [
-            "src"
-          ]
-        }
-      ]
     }
   ],
   "core::intrinsics::write_bytes": [
@@ -1932,10 +1420,9 @@
       ]
     },
     {
-      "tag": "Size",
+      "tag": "NonZST",
       "args": [
-        "T",
-        "sized"
+        "T"
       ]
     }
   ],
@@ -2068,13 +1555,6 @@
         "self",
         "T"
       ]
-    },
-    {
-      "tag": "Size",
-      "args": [
-        "T",
-        "sized"
-      ]
     }
   ],
   "core::ptr::non_null::byte_offset_from": [
@@ -2083,22 +1563,6 @@
       "args": [
         "self",
         "u8"
-      ]
-    }
-  ],
-  "core::ptr::non_null::sub_ptr": [
-    {
-      "tag": "InBound",
-      "args": [
-        "self",
-        "T"
-      ]
-    },
-    {
-      "tag": "Size",
-      "args": [
-        "T",
-        "sized"
       ]
     }
   ],
@@ -2253,13 +1717,6 @@
       ]
     },
     {
-      "tag": "Alias",
-      "kind": "hazard",
-      "args": [
-        "self"
-      ]
-    },
-    {
       "any": [
         {
           "tag": "Trait",
@@ -2345,13 +1802,6 @@
       ]
     },
     {
-      "tag": "Alias",
-      "kind": "hazard",
-      "args": [
-        "self"
-      ]
-    },
-    {
       "tag": "ValidPtr",
       "args": [
         "dest",
@@ -2407,13 +1857,6 @@
             "src"
           ]
         }
-      ]
-    },
-    {
-      "tag": "Alias",
-      "kind": "hazard",
-      "args": [
-        "src"
       ]
     },
     {
@@ -2481,13 +1924,6 @@
             "src"
           ]
         }
-      ]
-    },
-    {
-      "tag": "Alias",
-      "kind": "hazard",
-      "args": [
-        "src"
       ]
     },
     {
@@ -2642,12 +2078,6 @@
   ],
   "core::ptr::non_null::as_uninit_slice": [
     {
-      "tag": "NonNull",
-      "args": [
-        "self"
-      ]
-    },
-    {
       "tag": "ValidPtr",
       "args": [
         "self",
@@ -2659,13 +2089,6 @@
       "args": [
         "self.pointer",
         "'a"
-      ]
-    },
-    {
-      "tag": "Alias",
-      "kind": "hazard",
-      "args": [
-        "self"
       ]
     },
     {
@@ -2678,12 +2101,6 @@
   ],
   "core::ptr::non_null::as_uninit_slice_mut": [
     {
-      "tag": "NonNull",
-      "args": [
-        "self"
-      ]
-    },
-    {
       "tag": "ValidPtr",
       "args": [
         "self",
@@ -2695,13 +2112,6 @@
       "args": [
         "self.pointer",
         "'a"
-      ]
-    },
-    {
-      "tag": "Alias",
-      "kind": "hazard",
-      "args": [
-        "self"
       ]
     },
     {
@@ -2731,16 +2141,20 @@
   ],
   "core::ptr::const_ptr::as_ref": [
     {
-      "tag": "Null",
-      "args": [
-        "self"
-      ]
-    },
-    {
-      "tag": "Ptr2Ref",
-      "args": [
-        "self",
-        "T"
+      "any": [
+        {
+          "tag": "Null",
+          "args": [
+            "self"
+          ]
+        },
+        {
+          "tag": "Ptr2Ref",
+          "args": [
+            "self",
+            "T"
+          ]
+        }
       ]
     }
   ],
@@ -2755,16 +2169,20 @@
   ],
   "core::ptr::const_ptr::as_uninit_ref": [
     {
-      "tag": "Null",
-      "args": [
-        "self"
-      ]
-    },
-    {
-      "tag": "Ptr2RefUninit",
-      "args": [
-        "self",
-        "T"
+      "any": [
+        {
+          "tag": "Null",
+          "args": [
+            "self"
+          ]
+        },
+        {
+          "tag": "Ptr2RefUninit",
+          "args": [
+            "self",
+            "T"
+          ]
+        }
       ]
     }
   ],
@@ -2815,13 +2233,6 @@
         "self",
         "T"
       ]
-    },
-    {
-      "tag": "Size",
-      "args": [
-        "T",
-        "sized"
-      ]
     }
   ],
   "core::ptr::const_ptr::offset_from_unsigned": [
@@ -2852,38 +2263,6 @@
       "args": [
         "self",
         "u8"
-      ]
-    }
-  ],
-  "core::ptr::const_ptr::non_null::sub_ptr": [
-    {
-      "tag": "InBound",
-      "args": [
-        "self",
-        "T"
-      ]
-    },
-    {
-      "tag": "Size",
-      "args": [
-        "T",
-        "sized"
-      ]
-    }
-  ],
-  "core::ptr::const_ptr::sub_ptr": [
-    {
-      "tag": "InBound",
-      "args": [
-        "self",
-        "T"
-      ]
-    },
-    {
-      "tag": "Size",
-      "args": [
-        "T",
-        "sized"
       ]
     }
   ],
@@ -3055,13 +2434,6 @@
       ]
     },
     {
-      "tag": "Alias",
-      "kind": "hazard",
-      "args": [
-        "self"
-      ]
-    },
-    {
       "any": [
         {
           "tag": "Trait",
@@ -3147,13 +2519,6 @@
       ]
     },
     {
-      "tag": "Alias",
-      "kind": "hazard",
-      "args": [
-        "self"
-      ]
-    },
-    {
       "tag": "ValidPtr",
       "args": [
         "dest",
@@ -3171,37 +2536,36 @@
   ],
   "core::ptr::const_ptr::as_uninit_slice": [
     {
-      "tag": "Null",
-      "args": [
-        "self"
-      ]
-    },
-    {
-      "tag": "ValidPtr",
-      "args": [
-        "self",
-        "T"
-      ]
-    },
-    {
-      "tag": "Alive",
-      "args": [
-        "self",
-        "'a"
-      ]
-    },
-    {
-      "tag": "Alias",
-      "kind": "hazard",
-      "args": [
-        "self"
-      ]
-    },
-    {
-      "tag": "Align",
-      "args": [
-        "self",
-        "T"
+      "any": [
+        {
+          "tag": "Null",
+          "args": [
+            "self"
+          ]
+        },
+        [
+          {
+            "tag": "ValidPtr",
+            "args": [
+              "self",
+              "T"
+            ]
+          },
+          {
+            "tag": "Alive",
+            "args": [
+              "self",
+              "'a"
+            ]
+          },
+          {
+            "tag": "Align",
+            "args": [
+              "self",
+              "T"
+            ]
+          }
+        ]
       ]
     }
   ],
@@ -3224,16 +2588,20 @@
   ],
   "core::ptr::mut_ptr::as_ref": [
     {
-      "tag": "Null",
-      "args": [
-        "self"
-      ]
-    },
-    {
-      "tag": "Ptr2Ref",
-      "args": [
-        "self",
-        "T"
+      "any": [
+        {
+          "tag": "Null",
+          "args": [
+            "self"
+          ]
+        },
+        {
+          "tag": "Ptr2Ref",
+          "args": [
+            "self",
+            "T"
+          ]
+        }
       ]
     }
   ],
@@ -3248,16 +2616,20 @@
   ],
   "core::ptr::mut_ptr::as_uninit_ref": [
     {
-      "tag": "NonNull",
-      "args": [
-        "self"
-      ]
-    },
-    {
-      "tag": "Ptr2RefUninit",
-      "args": [
-        "self",
-        "T"
+      "any": [
+        {
+          "tag": "Null",
+          "args": [
+            "self"
+          ]
+        },
+        {
+          "tag": "Ptr2RefUninit",
+          "args": [
+            "self",
+            "T"
+          ]
+        }
       ]
     }
   ],
@@ -3273,10 +2645,20 @@
   ],
   "core::ptr::mut_ptr::as_mut": [
     {
-      "tag": "Ptr2Ref",
-      "args": [
-        "self",
-        "T"
+      "any": [
+        {
+          "tag": "Null",
+          "args": [
+            "self"
+          ]
+        },
+        {
+          "tag": "Ptr2Ref",
+          "args": [
+            "self",
+            "T"
+          ]
+        }
       ]
     }
   ],
@@ -3291,16 +2673,20 @@
   ],
   "core::ptr::mut_ptr::as_uninit_mut": [
     {
-      "tag": "NonNull",
-      "args": [
-        "self"
-      ]
-    },
-    {
-      "tag": "Ptr2RefUninit",
-      "args": [
-        "self",
-        "T"
+      "any": [
+        {
+          "tag": "Null",
+          "args": [
+            "self"
+          ]
+        },
+        {
+          "tag": "Ptr2RefUninit",
+          "args": [
+            "self",
+            "T"
+          ]
+        }
       ]
     }
   ],
@@ -3341,13 +2727,6 @@
         "self",
         "T"
       ]
-    },
-    {
-      "tag": "Size",
-      "args": [
-        "T",
-        "sized"
-      ]
     }
   ],
   "core::ptr::mut_ptr::offset_from_unsigned": [
@@ -3378,22 +2757,6 @@
       "args": [
         "self",
         "u8"
-      ]
-    }
-  ],
-  "core::ptr::mut_ptr::sub_ptr": [
-    {
-      "tag": "InBound",
-      "args": [
-        "self",
-        "T"
-      ]
-    },
-    {
-      "tag": "Size",
-      "args": [
-        "T",
-        "sized"
       ]
     }
   ],
@@ -3565,13 +2928,6 @@
       ]
     },
     {
-      "tag": "Alias",
-      "kind": "hazard",
-      "args": [
-        "self"
-      ]
-    },
-    {
       "any": [
         {
           "tag": "Trait",
@@ -3657,13 +3013,6 @@
       ]
     },
     {
-      "tag": "Alias",
-      "kind": "hazard",
-      "args": [
-        "self"
-      ]
-    },
-    {
       "tag": "ValidPtr",
       "args": [
         "dest",
@@ -3719,13 +3068,6 @@
             "src"
           ]
         }
-      ]
-    },
-    {
-      "tag": "Alias",
-      "kind": "hazard",
-      "args": [
-        "src"
       ]
     },
     {
@@ -3793,13 +3135,6 @@
             "src"
           ]
         }
-      ]
-    },
-    {
-      "tag": "Alias",
-      "kind": "hazard",
-      "args": [
-        "src"
       ]
     },
     {
@@ -3992,73 +3327,71 @@
   ],
   "core::ptr::mut_ptr::as_uninit_slice": [
     {
-      "tag": "NonNull",
-      "args": [
-        "self"
-      ]
-    },
-    {
-      "tag": "ValidPtr",
-      "args": [
-        "self",
-        "T"
-      ]
-    },
-    {
-      "tag": "Alive",
-      "args": [
-        "self",
-        "'a"
-      ]
-    },
-    {
-      "tag": "Alias",
-      "kind": "hazard",
-      "args": [
-        "self"
-      ]
-    },
-    {
-      "tag": "Align",
-      "args": [
-        "self",
-        "T"
+      "any": [
+        {
+          "tag": "Null",
+          "args": [
+            "self"
+          ]
+        },
+        [
+          {
+            "tag": "ValidPtr",
+            "args": [
+              "self",
+              "T"
+            ]
+          },
+          {
+            "tag": "Alive",
+            "args": [
+              "self",
+              "'a"
+            ]
+          },
+          {
+            "tag": "Align",
+            "args": [
+              "self",
+              "T"
+            ]
+          }
+        ]
       ]
     }
   ],
   "core::ptr::mut_ptr::as_uninit_slice_mut": [
     {
-      "tag": "NonNull",
-      "args": [
-        "self"
-      ]
-    },
-    {
-      "tag": "ValidPtr",
-      "args": [
-        "self",
-        "T"
-      ]
-    },
-    {
-      "tag": "Alive",
-      "args": [
-        "self",
-        "'a"
-      ]
-    },
-    {
-      "tag": "Alias",
-      "kind": "hazard",
-      "args": [
-        "self"
-      ]
-    },
-    {
-      "tag": "Align",
-      "args": [
-        "self",
-        "T"
+      "any": [
+        {
+          "tag": "Null",
+          "args": [
+            "self"
+          ]
+        },
+        [
+          {
+            "tag": "ValidPtr",
+            "args": [
+              "self",
+              "T"
+            ]
+          },
+          {
+            "tag": "Alive",
+            "args": [
+              "self",
+              "'a"
+            ]
+          },
+          {
+            "tag": "Align",
+            "args": [
+              "self",
+              "T"
+            ]
+          }
+        ]
       ]
     }
   ],
@@ -5678,38 +5011,10 @@
       ]
     }
   ],
-  "alloc::collections::btree::map::insert_after_unchecked": [
-    {
-      "tag": "TobeSpecified",
-      "args": [
-        "self"
-      ]
-    }
-  ],
-  "alloc::collections::btree::map::insert_before_unchecked": [
-    {
-      "tag": "TobeSpecified",
-      "args": [
-        "self"
-      ]
-    }
-  ],
-  "alloc::collections::btree::set::insert_after_unchecked": [
-    {
-      "tag": "TobeSpecified",
-      "args": [
-        "self"
-      ]
-    }
-  ],
-  "alloc::collections::btree::set::insert_before_unchecked": [
-    {
-      "tag": "TobeSpecified",
-      "args": [
-        "self"
-      ]
-    }
-  ],
+  "alloc::collections::btree::map::insert_after_unchecked": [],
+  "alloc::collections::btree::map::insert_before_unchecked": [],
+  "alloc::collections::btree::set::insert_after_unchecked": [],
+  "alloc::collections::btree::set::insert_before_unchecked": [],
   "alloc::ffi::c_str::from_vec_unchecked": [
     {
       "tag": "ValidCString",
@@ -6000,22 +5305,8 @@
       ]
     }
   ],
-  "alloc::collections::btree::map::with_mutable_key": [
-    {
-      "tag": "TobeSpecified",
-      "args": [
-        "self"
-      ]
-    }
-  ],
-  "alloc::collections::btree::set::upper_bound_mut": [
-    {
-      "tag": "TobeSpecified",
-      "args": [
-        "self"
-      ]
-    }
-  ],
+  "alloc::collections::btree::map::with_mutable_key": [],
+  "alloc::collections::btree::set::upper_bound_mut": [],
   "alloc::str::from_boxed_utf8_unchecked": [
     {
       "tag": "ValidString",
@@ -6366,22 +5657,8 @@
       ]
     }
   ],
-  "std::env::set_var": [
-    {
-      "tag": "TobeSpecified",
-      "args": [
-        "key"
-      ]
-    }
-  ],
-  "std::env::remove_var": [
-    {
-      "tag": "TobeSpecified",
-      "args": [
-        "key"
-      ]
-    }
-  ],
+  "std::env::set_var": [],
+  "std::env::remove_var": [],
   "std::ffi::os_str::from_encoded_bytes_unchecked": [
     {
       "tag": "ValidString",
@@ -6432,14 +5709,7 @@
       ]
     }
   ],
-  "std::os::unix::process::pre_exec": [
-    {
-      "tag": "TobeSpecified",
-      "args": [
-        "self"
-      ]
-    }
-  ],
+  "std::os::unix::process::pre_exec": [],
   "std::os::unix::process::from_raw_fd": [
     {
       "tag": "Opened",
@@ -6544,14 +5814,7 @@
       ]
     }
   ],
-  "std::sys::pal::unix::process::process_common::pre_exec": [
-    {
-      "tag": "TobeSpecified",
-      "args": [
-        "self"
-      ]
-    }
-  ],
+  "std::sys::pal::unix::process::process_common::pre_exec": [],
   "std::sys::anonymous_pipe::unix::from_raw_fd": [
     {
       "tag": "Opened",
@@ -6671,14 +5934,7 @@
       ]
     }
   ],
-  "std::from_raw_handle": [
-    {
-      "tag": "TobeSpecified",
-      "args": [
-        "handle"
-      ]
-    }
-  ],
+  "std::from_raw_handle": [],
   "std::thread::spawn_unchecked": [
     {
       "tag": "Alive",
@@ -6692,12 +5948,6 @@
       "args": [
         "name",
         "T"
-      ]
-    },
-    {
-      "tag": "TobeSpecified",
-      "args": [
-        "f"
       ]
     }
   ],
@@ -6774,14 +6024,7 @@
       ]
     }
   ],
-  "core::intrinsics::pref_align_of": [
-    {
-      "tag": "ValidNum",
-      "args": [
-        "0 == 0"
-      ]
-    }
-  ],
+  "core::intrinsics::pref_align_of": [],
   "core::intrinsics::size_of_val": [
     {
       "tag": "Size",
@@ -6835,30 +6078,9 @@
       ]
     }
   ],
-  "core::ffi::va_list::with_copy": [
-    {
-      "tag": "ValidNum",
-      "args": [
-        "0 == 0"
-      ]
-    }
-  ],
-  "core::task::wake::new": [
-    {
-      "tag": "TobeSpecified",
-      "args": [
-        "data"
-      ]
-    }
-  ],
-  "alloc::collections::btree::set::with_mutable_key": [
-    {
-      "tag": "TobeSpecified",
-      "args": [
-        "self"
-      ]
-    }
-  ],
+  "core::ffi::va_list::with_copy": [],
+  "core::task::wake::new": [],
+  "alloc::collections::btree::set::with_mutable_key": [],
   "alloc::sync::assume_init": [
     {
       "tag": "Init",
@@ -7019,17 +6241,13 @@
   "core::num::nonzero::unchecked_add": [
     {
       "tag": "ValidNum",
-      "args": [
-        "0 == 0"
-      ]
+      "args": ["self.get() + other", "[Self::MIN.get(), Self::MAX.get()]"]
     }
   ],
   "core::num::nonzero::unchecked_mul": [
     {
       "tag": "ValidNum",
-      "args": [
-        "0 == 0"
-      ]
+      "args": ["self.get() * other.get()", "[Self::MIN.get(), Self::MAX.get()]"]
     }
   ],
   "core::slice::<impl [T]>::reverse": [

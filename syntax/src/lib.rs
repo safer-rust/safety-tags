@@ -1,5 +1,7 @@
 //! Grammar shared by the procedural macros and the runtime contract loader.
 //! The host resolves address comparisons against its own predicate catalog.
+pub mod numeric;
+
 use quote::ToTokens;
 use syn::visit_mut::{self, VisitMut};
 use syn::{Expr, Ident, Lit, Token, ext::IdentExt, parse::ParseStream};
@@ -429,18 +431,14 @@ pub fn inline_comparison(expr: &Expr) -> syn::Result<Option<(Head, Vec<Expr>)>> 
     let Expr::Binary(binary) = expr else {
         return Ok(None);
     };
-    if !matches!(
-        binary.op,
-        syn::BinOp::Eq(_)
-            | syn::BinOp::Ne(_)
-            | syn::BinOp::Lt(_)
-            | syn::BinOp::Le(_)
-            | syn::BinOp::Gt(_)
-            | syn::BinOp::Ge(_)
-    ) {
+    let property = |tag: &str, args| Some((Head::Tag(tag.to_owned()), args));
+    if matches!(binary.op, syn::BinOp::And(_) | syn::BinOp::Or(_)) {
+        numeric::condition(expr)?;
+        return Ok(property("ValidNum", vec![expr.clone()]));
+    }
+    if numeric::RelOp::from_binary(&binary.op).is_none() {
         return Ok(None);
     }
-    let property = |tag: &str, args| Some((Head::Tag(tag.to_owned()), args));
     if matches!(binary.op, syn::BinOp::Eq(_))
         && let Some((name, size)) = call(&binary.left)
         && name == "size_of"

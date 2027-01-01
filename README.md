@@ -43,6 +43,47 @@ unsafe impl SliceIndex for usize {
 See how [RAPx and Kani](demo/README.md) verify this contract.
 Run the workspace tests with `cargo +stable test --workspace --locked`.
 
+## Shared preconditions
+
+Use `#[safety_tags::requires(...)]` to share a precondition with
+RAPx and Kani. The [RAPx example](demo/address.rs) uses both tags on the
+same function.
+
+```rust,ignore
+#[safety_tags::requires(Align(p, u32))]
+#[safety_tags::requires(NonNull(p))]
+pub unsafe fn word_address(p: *const u8) -> usize {
+    p.addr()
+}
+```
+
+The macro accepts one condition per attribute. `Align(p)` uses the pointer's
+pointee type. `Null(p)` and `NonNull(p)` inspect only the data pointer.
+
+`Size(T, bytes)` compares the type size with a `usize` expression. `ZST(T)`
+means `Size(T, 0)`. `NonZST(T)` requires a nonzero byte count. All three
+checks require a statically sized type in Kani. A type such as `()` implements
+Rust's `Sized` but fails `NonZST`.
+
+In RAPx and `#[safety_tags::requires(...)]`, you can omit `ValidNum` around
+comparisons, including `0 < n, n <= limit` and `n == 0 || 8 / n <= 8`.
+Keep the explicit tag for interval syntax.
+
+`ValidNum(0 < n, n <= limit)` requires both comparisons to hold.
+`ValidNum(0 < n && n <= limit)` also works. Combine comparisons with `&&`,
+`||` and parentheses using Rust precedence. The interval
+form `ValidNum(n, "(0,limit]")` expresses the same condition. Use Rust
+expressions for operands in Kani builds.
+
+`ValidSimdMask(mask)` checks that every integer lane is zero or all ones.
+Kani takes an array of lanes. RAPx reads the lanes of the SIMD operand at
+the reduction call.
+
+Other tags are currently rejected by this macro. In Kani builds
+it emits `#[kani::requires(...)]`. Other builds use the nightly
+`#![feature(register_tool)]` and `#![register_tool(safety)]` setup above.
+See the [demo](demo/README.md) for commands and harnesses.
+
 ## Reference
 
 - [Origin of safety properties](docs/sp-origin.md)
@@ -54,12 +95,15 @@ Run the workspace tests with `cargo +stable test --workspace --locked`.
 ## Inferring pointer types
 
 A verifier using `bind::Signature::call` can infer the pointee type for
-`Align`, `Allocated`, `InBound`, `Init`, `Typed`, `Deref`, `ValidPtr`, `Ptr2Ref`, `Ptr2RefUninit` and `Drop`.
+`Align`, `Allocated`, `InBound`, `Init`, `Typed`, `Writable`, `Deref`, `ValidPtr`, `Ptr2Ref`, `Ptr2RefUninit` and `Drop`.
 For a parameter `p: *const u32`, `Align(p)` means `Align(p, u32)`.
 Use `Allocated(p, _, n)` to supply a count while inferring the element type.
 An explicit type takes precedence, so `Align(p, u64)` requests the alignment
 of `u64`. If the host cannot determine the pointee, binding fails.
 The two-argument slice form `InBound(slice, index)` retains its usual meaning.
+
+With a raw pointer in Rust, use `safety_tags::spec::Align::check::<u64>(p)`
+to check `Align(p, u64)` even when `p` points to another type.
 
 ## Loop alternatives
 

@@ -1,74 +1,41 @@
-# Checking the same contract with RAPx and Kani
+# Safety tag examples
 
-[RAPx](rapx/src/lib.rs) and [Kani](kani/proof.rs) check the same
-safe method of an unsafe trait.
+## Kani
 
-```rust
-/// # Safety
-/// Returning true must guarantee a valid index for the given length.
-pub unsafe trait SliceIndex {
-    #[safety::ensures(IndexInBound(self, len) if return)]
-    fn is_in_bounds(&self, len: usize) -> bool;
-}
+Each [example](kani/proof.rs) uses one `#[safety_tags::requires(...)]`
+attribute and one `#[kani::proof_for_contract(...)]` harness.
 
-// SAFETY: The comparison excludes the upper bound, including when len is zero.
-unsafe impl SliceIndex for usize {
-    fn is_in_bounds(&self, len: usize) -> bool {
-        *self < len
-    }
-}
+| Tag | Harness | What it checks |
+| --- | --- | --- |
+| `Align(p, u32)` | `verify_align` | The byte pointer is aligned for `u32`. It may be null. |
+| `NonNull(p)` | `verify_non_null` | The address is nonzero. It may be misaligned for `u32`. |
+| `Null(p)` | `verify_null` | The address is zero. |
+| `Size(u32, bytes)` | `verify_size` | The byte count must be four. |
+| `ZST(T)` | `verify_zst` | An array of eight zero-sized elements occupies zero bytes. |
+| `NonZST(T)` | `verify_non_zst` | The element size can be used as a divisor. |
+| `ValidNum(0 < n, n <= 8)` | `verify_valid_num` | Subtracting one produces a valid index into eight elements. |
+| `ValidSimdMask(mask)` | `verify_valid_simd_mask` | Each byte lane clears or preserves every bit. |
+
+Run all eight examples from the repository root, or select one with
+`--harness verify_align`.
+
+```sh
+(cd demo/kani && cargo kani -Z function-contracts)
 ```
 
-When `len == 0`, no index is valid, so the method must return false.
-A true return value guarantees `*self < len`. A false return value makes no
-promise. For example, with `len = 4`, returning true for index 4 violates the
-postcondition.
+The [Kani regression tests](../tests/kani/proof.rs) run separately.
 
-Run the commands from the repository root with the corresponding verifier on
-`PATH`. Each verifier runs directly on its own source files.
+```sh
+(cd tests/kani && cargo kani -Z function-contracts)
+```
 
 ## RAPx
 
-[RAPx](rapx/src/lib.rs) marks the `unsafe impl` with `#[rapx::verify]`.
-RAPx checks the trait method’s postcondition against the implementation’s MIR.
-It reports `Or | Proved` for `!result || *self < len`
-and `result: SOUND`.
+In the [RAPx demo](rapx/src/lib.rs), `aligned_word` must establish both
+`Align(p, u32)` and `NonNull(p)` before calling [word_address](address.rs).
+The `SliceIndex` implementation must guarantee that a true result from
+`is_in_bounds` implies `*self < len`.
 
 ```sh
 (cd demo/rapx && cargo rapx verify --mode targeted)
 ```
-
-## Kani
-
-The [proof harness](kani/proof.rs) calls the Rust predicates directly.
-
-```rust
-let result = index.is_in_bounds(len);
-assert!(!result || IndexInBound::check_index(index, len));
-```
-
-Kani treats the [trait method's annotations](kani/proof.rs) as tool attributes.
-When changing the contract, update the harness to match.
-
-- `check_index_predicate` checks the conditional assertion against
-  `!result || index < len` for all inputs.
-- `check_allocation_extent` supplies a symbolic allocation size and byte offset
-  to `Allocated::check_bytes` and proves the range check without wrapping.
-- `check_element_extent` checks that a `u32` count fits in the remaining
-  bytes, including counts whose byte size would overflow.
-- `check_initialized_prefix` checks the requested count against both the
-  slice length and the known initialized prefix, including subrange offsets.
-- `check_non_overlap` compares byte ranges using distances between addresses
-  so the reference calculation never overflows.
-
-These allocation proofs assume accepted storage. A verifier must resolve
-provenance and storage before checking the interval. It returns
-`Some(Allocation::Rejected)` for known invalid storage and `None` when unknown.
-
-```sh
-(cd demo/kani && cargo kani)
-```
-
-To see the effect of the guard, change `if return` to `if !return` in the
-RAPx example and rerun the verifier. With `index = len = 4`, the method
-returns false and the changed contract requires `4 < 4`.

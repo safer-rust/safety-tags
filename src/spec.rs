@@ -42,6 +42,7 @@ mod unreachable;
 mod unwrap;
 mod valid_c_string;
 mod valid_num;
+mod valid_simd_mask;
 mod valid_string;
 mod valid_transmute;
 mod write_access;
@@ -65,6 +66,7 @@ pub use signature::{
     ArgKind, ContractKind, FormError, FormLowering, LifetimeArg, NamedPropertyArgs, PropertySpec,
     bool_arg, find_spec, tag_name_for_kind,
 };
+pub use size::{NonZST, ZST};
 pub use slice_offset::{SliceOffsetEvidence, SliceResult, SliceShape};
 pub use subslice_transmute::SubsliceTransmuteEvidence;
 pub use r#trait::TraitEvidence;
@@ -74,16 +76,19 @@ pub use typed::{
 pub use uni_internal_mut::UniInternalMutEvidence;
 pub use valid_num::ComparisonOperands;
 pub use valid_transmute::ValidTransmuteEvidence;
-pub use write_access::Writable;
-/// Compatibility name for the original internal write check.
-pub use write_access::Writable as WriteAccess;
+
+impl PropertyKind {
+    /// Compatibility with RAPx versions that use the original write obligation.
+    #[allow(non_upper_case_globals)]
+    pub const WriteAccess: Self = Self::Writable;
+}
 
 // Keep declarations in alphabetical order by Rust identifier.
 define_properties! {
     /// Aliasing hazard originating at `p`. See [live reference conflicts](Alias::check_borrow).
     Alias(p: Target): Hazard => AliasArgs::check;
 
-    /// The address of `p` is a multiple of the alignment of `T`.
+    /// The address of `p` satisfies the alignment of `T`. See [`Align::check`].
     Align[pointee](p: Target, T: Ty): Precond => AlignArgs::check;
 
     /// The pointee's storage [is live](Alive::check) at the point of use.
@@ -143,7 +148,7 @@ define_properties! {
     NonOverlap(left: Target, right: Target, T: Ty): Precond => NonOverlapTypedPointersArgs::check;
     NonOverlap(left: Target, right: Target, T: Ty, n: Expr): Precond => NonOverlapElementsArgs::check;
 
-    /// The memory is nonvolatile. [The placeholder](NonVolatile::check_nothing) assumes this.
+    /// The memory is nonvolatile. See [the evidence check](NonVolatileArgs::check).
     NonVolatile(p: Target): Precond => NonVolatileArgs::check;
     NonVolatile(p: Target, T: Ty): Precond => NonVolatileArgs::check;
     NonVolatile(p: Target, T: Ty, n: Expr): Precond => NonVolatileArgs::check;
@@ -168,9 +173,8 @@ define_properties! {
     /// Shared mutations through `&T` are synchronized.
     RefSend(T: Ty): Precond => RefSendArgs::check;
 
-    /// The type has the specified [size in bytes](Size::bytes) or the indicated sizedness.
-    Size(T: Ty, sizedness: Ident): Precond | Option => SizeSizednessArgs::check;
-    Size(T: Ty, bytes: Expr): Precond | Option => SizeBytesArgs::check;
+    /// The type has the specified [size in bytes](Size::check_bytes).
+    Size(T: Ty, bytes: Expr): Precond | Option => SizeArgs::check;
 
     /// The result retains the slice's allocation and starts at its address plus
     /// the selected element offset times the element size (zero for ZSTs).
@@ -209,10 +213,19 @@ define_properties! {
     /// All supplied [numeric comparisons](crate::numeric::RelOp) hold, for example `ValidNum(i <= n)`.
     ValidNum(condition: Expr, ...): Precond => ValidNumArgs::check;
 
+    /// Every integer lane is zero or has every bit set.
+    ValidSimdMask(mask: Target): Precond => ValidSimdMaskArgs::check;
+
     /// The selected bytes form [valid UTF-8](crate::strings::valid_utf8).
     ValidString(p: Target, T: Ty, n: Expr): Precond | Hazard => ValidStringBytesArgs::check;
     ValidString(p: Target): Precond | Hazard => ValidStringIteratorArgs::check;
 
     /// Every valid source representation is [valid for the destination](ValidTransmute::check).
     ValidTransmute(From: Ty, To: Ty): Precond => ValidTransmuteArgs::check;
+
+    /// The requested write respects read-only origins and active shared borrows.
+    /// This does not establish alignment, pointer validity or ownership.
+    Writable[pointee](p: Target): Precond | Hazard => WritableArgs::check;
+    Writable(p: Target, n: Expr): Precond | Hazard => WritableArgs::check;
+    Writable(p: Target, T: Ty, n: Expr = 1): Precond | Hazard => WritableArgs::check;
 }

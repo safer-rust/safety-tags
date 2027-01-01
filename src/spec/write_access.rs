@@ -1,8 +1,30 @@
-use crate::formula::Logic;
+use super::{Writable, WritableArgs};
+use crate::{
+    formula::Logic,
+    ir::{ContractExpr, PropertyArg},
+};
 
-/// Check the restrictions inherited from the pointer's origin and shared borrows.
-/// This check does not establish pointer validity, ownership or exclusivity.
-pub struct Writable;
+impl<T, D, R> WritableArgs<'_, T, D, R> {
+    /// Resolve the count and size before asking for restrictions on the byte range.
+    /// An absent type uses the pointer's pointee. A zero-byte write needs no evidence.
+    pub fn check<I: IntoIterator<Item = Option<bool>>>(
+        &self,
+        size: impl FnOnce(&PropertyArg<T, D, R>, Option<&T>) -> Option<u64>,
+        count: impl FnOnce(&ContractExpr<T, D>) -> Option<u64>,
+        restrictions: impl FnOnce(&PropertyArg<T, D, R>, u64) -> Option<(bool, I)>,
+    ) -> Option<bool> {
+        let n = crate::intrinsic::count(self.n, self.n_default, count)?;
+        if n == 0 {
+            return Some(true);
+        }
+        let bytes = size(self.p, self.t.as_ref())?.checked_mul(n)?;
+        if bytes == 0 {
+            return Some(true);
+        }
+        let (read_only, scopes) = restrictions(self.p, bytes)?;
+        Writable::check(false, read_only, scopes)
+    }
+}
 
 impl Writable {
     /// Zero-byte writes are vacuous. A read-only pointer forbids other writes.

@@ -184,9 +184,9 @@ for `Align`, `Null` and `NonNull`. RAPx uses the same comparison when assuming
 and checking a contract. No runtime call is inserted.
 
 RAPx checks at compile time that each declared tag has exactly one verification
-path, either an address predicate or a native checker. The lookup functions still
-recognize `TobeSpecified` in the standard library data. It maps to the internal
-`PropertyKind::Unknown` and has no entry in `SPECS`.
+path, either an address predicate or a native checker. In the standard library
+data, an empty requirements list (`[]`) means no preconditions have been
+specified. RAPx reports the call as unknown.
 
 ## Overloading a tag
 
@@ -220,11 +220,10 @@ default, including before a named allocator in `Allocated`.
 | `InBound(ptr, u32)` | Pointer bounds for the type `u32` |
 | `InBound(slice, i)` | Slice bounds for the index value `i` |
 | `InBound(ptr, u32, n)` | Pointer bounds for `n` elements |
-| `Size(T, sized)` | Keyword form |
 | `Size(T, n)` | Byte count expression |
 
 `PropertySpec::select_form` matches arity and the argument roles supplied by
-the caller. `select_call` handles keywords and named allocators and consults
+the caller. `select_call` handles named allocators and consults
 the host for type and value names. Multiple matches are ambiguous regardless
 of declaration order. RAPx checks the selected operands during binding.
 Two signatures with identical roles cannot dispatch on distinct concrete
@@ -234,7 +233,12 @@ A trailing `, ...` repeats the preceding parameter one or more times.
 For example, `ContainNoType(T: Ty, excluded: Ident, ...)` requires a type
 and at least one excluded name. `ValidNum(condition: Expr, ...)` requires
 at least one condition. `ValidNum(a < b, b < c, c < d)` checks all three
-comparisons. The interval spelling `ValidNum(n, "[0,len)")` is still accepted.
+comparisons. Within one argument, comparisons can be grouped with `&&`,
+`||` and parentheses. For example, `ValidNum(i <= 0x10FFFF && (i < 0xD800 || i > 0xDFFF))`
+checks a Unicode scalar value for a `u32` input. Kani evaluates the Rust
+expression directly. The verifier binds the boolean operators to `And` and
+`Or` properties with numeric comparisons at the leaves.
+The interval spelling `ValidNum(n, "[0,len)")` is still accepted.
 `ContainNoType(T, Rc, Cell)` checks each excluded type. The selected form
 describes the minimum signature. Use `spec.roles(form, args.len())` to
 iterate over the actual arguments, including the repeated ones.
@@ -326,7 +330,7 @@ Choose the entry point based on what your verifier already has.
 
 | Input | Entry point |
 | --- | --- |
-| Resolved values | Call a Rust predicate directly, as in the [Kani harnesses](../demo/kani/proof.rs). |
+| Resolved values | Call a Rust predicate directly, as in the [Kani harnesses](../tests/kani/proof.rs). |
 | A bound property with concrete operands | Use `Property::check` and match each `CheckRequest` to its [declared check](#checks-by-declaration). |
 | A bound property with symbolic operands | Use `Property::check_using` to build a condition for your solver. |
 
@@ -399,9 +403,10 @@ evidence-based checks, `args.check_symbolic(logic, evidence)` lifts a known
 verdict into the solver's boolean algebra.
 
 In [`Logic`](../src/logic/formula.rs), `Int` denotes the verifier's integer term.
-`Align` needs `Logic::remainder` and `ValidString` needs `Logic::utf8_valid`.
+`ValidString` needs `Logic::utf8_valid`. RAPx translates `AddressPredicate` into
+address comparisons and alignment remainders.
 Both default to `None`. `T`, `D` and `R` identify types, definitions and regions.
-An ambiguous signature, `TobeSpecified` or a verifier-internal obligation
+An ambiguous signature or a verifier-internal obligation
 has no public check request.
 
 #### Symbolic storage conditions
@@ -424,7 +429,7 @@ conditions to machine integers.
 
 ### Checking the same trait method with RAPx and Kani
 
-The [RAPx](../demo/rapx/src/lib.rs) and [Kani](../demo/kani/proof.rs) examples
+The [RAPx](../demo/rapx/src/lib.rs) and [Kani](../tests/kani/proof.rs) examples
 declare the contract on the safe `is_in_bounds` method of the unsafe trait
 `SliceIndex`. RAPx checks the `unsafe impl` for `usize` against that contract.
 The Kani harness checks all lengths, including zero. It asserts
@@ -432,6 +437,11 @@ The Kani harness checks all lengths, including zero. It asserts
 Separate Kani harnesses check memory predicates with explicitly supplied operands.
 
 ### Checks by declaration
+
+For `Align(p, T)`, call `Align::check::<T>(p)` directly in Rust. The type
+argument selects the required alignment independently of the pointer type.
+Hosts with a numeric address and alignment can call
+`Align::check_address(address, alignment)` (formerly `Align::check`).
 
 | Declaration | Method | Required inputs |
 | --- | --- | --- |
@@ -470,8 +480,7 @@ Separate Kani harnesses check memory predicates with explicitly supplied operand
 | `Pinned(p, lifetime)` | `PinnedArgs::check` | Nullness and address stability for the requested lifetime |
 | `PtrFrom(p, T)` | `PtrFromArgs::check` | Matching transfer shares and whether the operation reconstructs an owner |
 | `RefSend(T)` | `RefSendArgs::check` | Whether any shared mutation is unsynchronized |
-| `Size(T, sizedness)` | `SizeSizednessArgs::check` | Known byte size and whether the type is dynamically sized |
-| `Size(T, bytes)` | `SizeBytesArgs::check` | Actual and expected byte counts |
+| `Size(T, bytes)` | `SizeArgs::check` | Actual and expected byte counts |
 | `SliceOffset(result, slice, index)` | `SliceOffsetArgs::check` | Addresses in the same allocation, normalized start, element stride and result shape |
 | `SubsliceTransmute(From, To)` | `SubsliceTransmuteArgs::check` | Element types, licensed destination, SIMD relation, layouts and bit validity |
 | `Trait(T, bound)` | `TraitArgs::check` | Copy, Sized and declared bound facts |
@@ -482,10 +491,12 @@ Separate Kani harnesses check memory predicates with explicitly supplied operand
 | `Unwrap(value, variant)` | `UnwrapArgs::check` | Actual discriminant of `args.value` and expected discriminant of `args.variant` |
 | `ValidCString(p)` | `ValidCStringScanArgs::check` | Readable prefix through the first NUL |
 | `ValidCString(p, n[, with_nul])` | `ValidCStringBytesArgs::check` | Requested bytes and a resolver for `n` |
+| `ValidSimdMask(mask)` | `ValidSimdMaskArgs::check` | Integer lanes of the mask |
 | `ValidNum(condition, ...)` | `ValidNumArgs::check` | A resolver for each lowered comparison in declaration order |
 | `ValidString(p)` | `ValidStringIteratorArgs::check` | Complete byte sequence in iterator order |
 | `ValidString(p, T, n)` | `ValidStringBytesArgs::check` | Bytes in address order and a resolver for `n` |
 | `ValidTransmute(From, To)` | `ValidTransmuteArgs::check` | Type identity, layouts and allowed bit patterns |
+| `Writable(p[, T[, n]])` | `WritableArgs::check` | Read-only status and borrow restrictions for the selected bytes |
 
 Normalize inclusive ranges before using `IndexInBoundArgs::check`. If a range must
 advance, use `IndexInBound::check_nonempty_range` on the normalized endpoints.
@@ -494,10 +505,17 @@ The [incomplete checks](../src/spec/todo.rs) depend on the host's evidence.
 RAPx currently assumes `NonVolatile`. The `NonVolatileArgs::check` method
 returns `None` when the access's volatility is unknown.
 
-For `ValidNum`, evaluate each side with the
-source type's arithmetic semantics. Set `ComparisonOperands::exclusive_end`
+For `ValidNum`, the host evaluates each side using the source type's arithmetic
+semantics. Use `ValidNum::check` for a single concrete comparison or
+`ValidNumArgs::check` for a list of resolved comparisons.
+Set `ComparisonOperands::exclusive_end`
 only when the left operand represents a range's exclusive end. In that
 case `index < len` checks `end <= len`.
+
+For symbolic operands, RAPx uses `RelOp::for_lhs` and `RelOp::compare` with
+its own equality and ordering operations. RAPx builds and solves the formula.
+The Kani macro emits a Rust expression in `kani::requires`.
+
 For strings, supply exactly the requested bytes, returning `None` if a
 length or a required byte cannot be resolved.
 
@@ -668,9 +686,9 @@ interface and conversion from elements to bytes.
 
 ## Numeric and layout rules
 
-[Size::bytes](../src/spec/size.rs) compares an exact layout with the requested byte count.
+[Size::check_bytes](../src/spec/size.rs) compares an exact layout with the requested byte count.
 `Size::check_fields` rejects counts smaller than any known field.
-The historical `Size(T, sized)` spelling requires a known nonzero size.
+`NonZST(T)` expands to `ValidNum(size_of(T) != 0)`.
 A zero-sized type can implement Rust's `Sized` trait. Missing layout information
 does not establish either zero size or dynamic sizing.
 
@@ -706,6 +724,16 @@ operations, synchronization and cloning.
 `Unwrap(value, Some)` compares the enum discriminant with the value rustc
 assigns to the named variant. `Unreachable()` requires an infeasible path.
 `ValidNum::all` combines comparisons and rejects empty input.
+For user preconditions, RAPx uses the resolved integer width for addition,
+subtraction, multiplication and negation, matching Rust's default release
+wrapping behavior. For example, at `n = u8::MAX`, `n + 1 == 0` holds and
+`n + 1 > n` fails. The standard library's numeric specifications use
+mathematical integers to state bounds on machine results.
+
+`ValidSimdMask(mask)` requires every lane to equal zero or the lane type's
+all-ones value. For example, the latter is `-1` for `i8` and `255` for
+`u8`. Both `simd_reduce_all` and `simd_reduce_any` require this condition.
+Missing lane values leave the symbolic check unresolved.
 
 ## Byte strings
 
@@ -766,7 +794,10 @@ evidence only for the same forward byte range.
   live owner of the same allocation.
 - `PtrFrom::matching_shares` matches the allocation root and owner type.
   `PtrFrom::check` checks transfer evidence for owner reconstruction.
-- `Alias(p)` names the source of an aliasing hazard. For example, use
+- `Alias(p)` names the source of an aliasing hazard. Both `Ptr2Ref(p, T)` and
+  `Ptr2RefUninit(p, T)` include this hazard, even for opaque foreign calls.
+  RAPx also infers missing hazards from recognized borrows, ownership transfers
+  and value reads. For example, use
   `Alias(src)` for `dst.copy_from(src, count)` and `Alias(self)` for
   `self.copy_to(dst, count)`. RAPx uses the operation and live references
   to check the hazard. [`Alias::check_borrow`](../src/spec/alias.rs) compares the new
@@ -795,13 +826,13 @@ with rustc and queries byte overlap only when the rule needs it.
 - `Pinned(p, 'a)` rejects a provably null raw pointer. The VM lacks
   movement history for the lifetime, so a non-null address alone leaves
   the result unknown.
-- `NonVolatile::check_nothing()` always returns `true`. RAPx uses this
-  placeholder until it can track volatile accesses. A passing result for
-  this property represents an assumption.
-- RAPx synthesizes the `Writable` hazard for writes and mutable views.
-  The IR retains `PropertyKind::WriteAccess` for compatibility. Zero-byte
-  writes pass. Other writes fail if the pointer is read-only or any recorded
-  shared borrow forbids the range. An unresolved scope yields an unknown
+- `NonVolatileArgs::check` returns `None` when volatility is unknown.
+  RAPx currently assumes nonvolatile memory.
+- `#[safety::requires(Writable(p, T, n))]` checks permission to write `n`
+  elements of type `T`. The default count is one. Use `Writable(p)` or
+  `Writable(p, _, n)` to infer the element type. RAPx also generates this tag
+  as a hazard for writes. Zero-byte writes pass. Other writes fail if the
+  pointer is read-only or any recorded shared borrow forbids the range. An unresolved scope yields an unknown
   result unless another scope forbids the write. With no recorded restrictions,
   the check passes even if the origin is unknown. `Alias` checks live conflicts
   separately.
@@ -871,6 +902,10 @@ Add a declaration to `define_compounds!` in
 ```rust,ignore
 ZST(T: Ty) -> bool {
     Size(T, 0)
+}
+
+NonZST(T: Ty) -> bool {
+    ValidNum(size_of(T) != 0)
 }
 
 ValidPtr(p: Ptr, T: Ty?, n: Expr = 1) -> bool {

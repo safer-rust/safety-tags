@@ -5,7 +5,7 @@ use safety_tags::{
     ir::{ContractExpr, Property, PropertyArg},
     spec::{
         Allocated, AllocatedArgs, AllocatedEvidence, CheckRequest, InBoundArgs, InBoundSliceArgs,
-        IndexInBound, SizeArgs, SliceSelection,
+        IndexInBound, SliceSelection,
     },
 };
 
@@ -26,9 +26,6 @@ impl Logic for Concrete {
 
     fn constant(&self, value: u64) -> Option<i64> {
         value.try_into().ok()
-    }
-    fn remainder(&self, address: &i64, alignment: &i64) -> Option<i64> {
-        address.checked_rem(*alignment)
     }
     fn utf8_valid(&self, bytes: &[i64]) -> Option<Self::Bool> {
         Some(safety_tags::strings::valid_utf8(self, bytes))
@@ -180,8 +177,7 @@ fn check(request: CheckRequest<'_, u8, u8, u8>) -> Option<bool> {
         CheckRequest::IndexInBound(args) => {
             args.check(|p| index(p.expr()?), |len| number(len)?.try_into().ok())
         }
-        CheckRequest::Size(SizeArgs::Sizedness(args)) => args.check(|t| Some((size(t), false))),
-        CheckRequest::Size(SizeArgs::Bytes(args)) => args.check(size, count),
+        CheckRequest::Size(args) => args.check(size, count),
         CheckRequest::InBound(InBoundArgs::Pointer(args)) => {
             args.check(false, |_| Some(1), allocation)
         }
@@ -208,9 +204,8 @@ fn check(request: CheckRequest<'_, u8, u8, u8>) -> Option<bool> {
 }
 
 #[test]
-fn size_signatures_generate_distinct_variants() {
+fn size_accepts_only_byte_counts() {
     for (arg, expected) in [
-        (PropertyArg::Ident("sized".into()), true),
         (PropertyArg::Expr(ContractExpr::Const(4)), true),
         (PropertyArg::Expr(ContractExpr::Const(8)), false),
     ] {
@@ -230,7 +225,7 @@ fn size_signatures_generate_distinct_variants() {
     let Property::Atom(atom) = &mut wrong_form else {
         unreachable!()
     };
-    atom.declared_form = Some(0);
+    atom.declared_form = Some(1);
     assert!(CheckRequest::from_property(&wrong_form).is_none());
 }
 
@@ -293,7 +288,7 @@ fn binding_records_the_selected_size_signature() {
     }
 
     let spec = safety_tags::spec::find_spec("Size").unwrap();
-    for (source, form_index) in [("Size(T, sized)", 0), ("Size(T, n)", 1)] {
+    for source in ["Size(T, sized)", "Size(T, n)"] {
         let call: syn::ExprCall = syn::parse_str(source).unwrap();
         let exprs: Vec<_> = call.args.into_iter().collect();
         let property = safety_tags::bind::primitive::<u8, u8, u8>(
@@ -301,12 +296,8 @@ fn binding_records_the_selected_size_signature() {
             &exprs,
             &SourceScope,
             |_, _| true,
-            |role, expr| match role {
+            |role, _| match role {
                 safety_tags::ArgKind::Ty => Some(PropertyArg::Ty(4)),
-                safety_tags::ArgKind::Ident => Some(PropertyArg::Ident(match expr {
-                    syn::Expr::Path(path) => path.path.get_ident()?.to_string(),
-                    _ => return None,
-                })),
                 safety_tags::ArgKind::Expr => Some(PropertyArg::Expr(ContractExpr::Const(4))),
                 _ => None,
             },
@@ -316,7 +307,7 @@ fn binding_records_the_selected_size_signature() {
         let Property::Atom(atom) = property else {
             unreachable!()
         };
-        assert_eq!(atom.declared_form, Some(form_index));
+        assert_eq!(atom.declared_form, Some(0));
     }
 }
 
@@ -791,7 +782,7 @@ fn declared_allocator_and_count_reach_the_memory_query() {
 }
 
 #[test]
-fn numeric_terms_use_the_same_comparison_for_symbolic_and_concrete_operands() {
+fn numeric_checks_respect_exclusive_ends_and_missing_operands() {
     use safety_tags::{
         ir::{NumericPredicate, RelOp},
         spec::ComparisonOperands,
@@ -813,13 +804,12 @@ fn numeric_terms_use_the_same_comparison_for_symbolic_and_concrete_operands() {
             })
         };
         assert_eq!(args.check(resolve), Some(exclusive_end));
-        assert_eq!(args.check_symbolic(&Concrete, resolve), args.check(resolve));
         let mut one = Some(ComparisonOperands {
             lhs: 4,
             rhs: 4,
             exclusive_end,
         });
-        assert_eq!(args.check_symbolic(&Concrete, |_| one.take()), None);
+        assert_eq!(args.check(|_| one.take()), None);
     }
 }
 
@@ -858,4 +848,73 @@ fn initialized_elements_use_the_declared_type_count_and_prefix() {
     assert_eq!(check(false, true, 3), Some(true));
     assert_eq!(check(false, true, 2), Some(false));
     assert_eq!(args.check(|_| None, |_, _| panic!("unknown count")), None);
+}
+
+#[test]
+fn writable_resolves_the_requested_byte_range() {
+    let p = PropertyArg::Expr(ContractExpr::Const(16));
+    let n = |count| PropertyArg::Expr(ContractExpr::Const(count));
+    let check = |args, expected_ty, expected_bytes| {
+        let write = Property::<u8, (), ()>::new_atom(PropertyKind::Writable, args);
+        let Some(CheckRequest::Writable(args)) = CheckRequest::from_property(&write) else {
+            panic!("expected Writable request");
+        };
+        args.check(
+            |_, ty| {
+                assert_eq!(ty.copied(), expected_ty);
+                Some(ty.copied().unwrap_or(1).into())
+            },
+            |expr| match expr {
+                ContractExpr::Const(n) => (*n).try_into().ok(),
+                _ => None,
+            },
+            |ptr, bytes| {
+                assert_eq!(ptr, &p);
+                assert_eq!(Some(bytes), expected_bytes);
+                Some((false, [Some(false)]))
+            },
+        )
+    };
+    for (args, ty, bytes) in [
+        (vec![p.clone()], None, 1),
+        (vec![p.clone(), n(3)], None, 3),
+        (vec![p.clone(), PropertyArg::Ty(4)], Some(4), 4),
+        (vec![p.clone(), PropertyArg::Ty(4), n(3)], Some(4), 12),
+    ] {
+        assert_eq!(check(args, ty, Some(bytes)), Some(false));
+    }
+    for (ty, count, expected) in [
+        (4, n(0), Some(true)),
+        (0, n(3), Some(true)),
+        (4, n(u64::MAX.into()), None),
+        (4, PropertyArg::Expr(ContractExpr::Unknown), None),
+    ] {
+        let args = vec![p.clone(), PropertyArg::Ty(ty), count];
+        assert_eq!(check(args, Some(ty), None), expected);
+    }
+}
+
+#[test]
+fn simd_reductions_require_zero_or_all_ones_in_each_lane() {
+    use safety_tags::spec::ValidSimdMask;
+    for method in ["simd_reduce_all", "simd_reduce_any"] {
+        let path = format!("core::intrinsics::simd::{method}");
+        let entries = safety_tags::json::requirements(&path).unwrap();
+        assert_eq!(entries.len(), 1);
+        assert_eq!(entries[0].tag, "ValidSimdMask");
+        assert_eq!(entries[0].args, ["Arg_0"]);
+    }
+    assert!(ValidSimdMask::check(&[0i8, -1]));
+    assert!(ValidSimdMask::check(&[u32::MAX, 0]));
+    assert!(!ValidSimdMask::check(&[0u8, 1, 255]));
+    assert!(!ValidSimdMask::check(&[-2i32, -1]));
+    assert_eq!(
+        ValidSimdMask::check_lanes(&[0, -1], &0, &-1, i32::eq),
+        Some(true)
+    );
+    assert_eq!(
+        ValidSimdMask::check_lanes(&[0, 1], &0, &255, i32::eq),
+        Some(false)
+    );
+    assert_eq!(ValidSimdMask::check_lanes(&[], &0, &255, i32::eq), None);
 }

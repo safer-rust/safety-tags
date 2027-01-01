@@ -125,3 +125,101 @@ fn receiver_and_fields_are_separate_forms() {
     let compound = quote!(Fits(p: Ptr, n: Expr) -> bool { true });
     assert!(crate::rust_tag::expand(&tool, &compound).unwrap().is_none());
 }
+
+#[test]
+fn preconditions_keep_the_tool_tag_and_lower_the_kani_predicate() {
+    for (tag, check) in [
+        (
+            quote!(Size([u16; 3], n)),
+            quote!(::safety_tags::spec::Size::check::<[u16; 3]>(n)),
+        ),
+        (
+            quote!(NonZST(T)),
+            quote!(::safety_tags::spec::NonZST::check::<T>()),
+        ),
+        (
+            quote!(ZST(())),
+            quote!(::safety_tags::spec::ZST::check::<()>()),
+        ),
+        (
+            quote!(ValidNum(n <= 9 && (n < 3 || n > 5))),
+            quote!((n <= 9 && (n < 3 || n > 5))),
+        ),
+        (
+            quote!(n > 0 && (n < 9 || n == 10)),
+            quote!((n > 0 && (n < 9 || n == 10))),
+        ),
+        (quote!(n == 0 || 8 / n <= 8), quote!((n == 0 || 8 / n <= 8))),
+        (quote!(a <= b, b != c), quote!((a <= b) && (b != c))),
+        (
+            quote!(ValidNum(a <= b, b != c)),
+            quote!((a <= b) && (b != c)),
+        ),
+        (
+            quote!(ValidNum(n, "[0,len)")),
+            quote!({
+                let __value = n;
+                (0) <= __value && __value < (len)
+            }),
+        ),
+        (
+            quote!(ValidNum(n, "(,8]")),
+            quote!({
+                let __value = n;
+                __value <= (8)
+            }),
+        ),
+        (
+            quote!(ValidSimdMask(mask)),
+            quote!(::safety_tags::spec::ValidSimdMask::check(&(mask))),
+        ),
+        (quote!(Align(p)), quote!((p).is_aligned())),
+        (
+            quote!(Align(p, u32)),
+            quote!(::safety_tags::spec::Align::check::<u32>(p)),
+        ),
+        (
+            quote!(NonNull(p)),
+            quote!(::safety_tags::spec::NonNull::check(p)),
+        ),
+        (quote!(Null(p)), quote!(::safety_tags::spec::Null::check(p))),
+    ] {
+        let item = quote!(
+            unsafe fn f(p: *const u8) {}
+        );
+        let actual = crate::requires::expand(tag.clone(), item.clone()).unwrap();
+        let expected = quote! {
+            #[cfg_attr(not(kani), safety::requires(#tag))]
+            #[cfg_attr(kani, kani::requires(#check))]
+            #item
+        };
+        assert_eq!(actual.to_string(), expected.to_string());
+    }
+}
+
+#[test]
+fn invalid_preconditions_cannot_disappear_silently() {
+    for tag in [
+        quote!(Unsupported(p)),
+        quote!(Size(T)),
+        quote!(Size(T, unsized)),
+        quote!(ZST(T, 0)),
+        quote!(NonZST(T, 0)),
+        quote!(ValidNum()),
+        quote!(n > 0, 3),
+        quote!(n > 0 || n),
+        quote!(ValidSimdMask()),
+        quote!(ValidSimdMask(a, b)),
+        quote!(ValidNum(n)),
+        quote!(ValidNum(a < b || c)),
+        quote!(ValidNum(a < b && (c || d < e))),
+        quote!(ValidNum(n, "(,)")),
+        quote!(ValidNum(a <= b, c)),
+        quote!(Align()),
+        quote!(NonNull(p, q)),
+        quote!(Null(p, q)),
+        quote!(Align(p, u32, n)),
+    ] {
+        assert!(crate::requires::expand(tag, quote!()).is_err());
+    }
+}

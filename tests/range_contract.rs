@@ -25,6 +25,6 @@ fn example(path: &str) -> (syn::ItemTrait, syn::ItemImpl) {
 fn same_contract_and_body_in_rapx_and_kani() {
     assert_eq!(
         example("demo/rapx/src/lib.rs"),
-        example("demo/kani/proof.rs")
+        example("tests/kani/proof.rs")
     );
 }

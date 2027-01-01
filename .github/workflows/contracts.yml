@@ -31,6 +31,9 @@ jobs:
         ln -s "$(rustc +beta-2026-12-22 --print sysroot)" "$kani/toolchain"
         ln -s kani-driver "$kani/bin/cargo-kani"
         echo "$PWD/$kani/bin" >> "$GITHUB_PATH"
-    - name: Verify index and memory predicates with Kani
+    - name: Verify individual safety tags
       working-directory: demo/kani
-      run: cargo kani
+      run: cargo kani -Z function-contracts
+    - name: Run Kani regression tests
+      working-directory: tests/kani
+      run: cargo kani -Z function-contracts

@@ -20,8 +20,8 @@
 //!
 //! [RAPx](https://github.com/safer-rust/safety-tags/blob/main/demo/rapx/src/lib.rs)
 //! reads these annotations and checks the `unsafe impl`. The
-//! [Kani harness](https://github.com/safer-rust/safety-tags/blob/main/demo/kani/proof.rs)
-//! expresses the same contract with an assumption and an assertion using
+//! [Kani harness](https://github.com/safer-rust/safety-tags/blob/main/tests/kani/proof.rs)
+//! expresses the same contract with a conditional assertion using
 //! the Rust predicates directly.
 //!
 //! ```
@@ -79,7 +79,7 @@ pub mod loops {
     pub use crate::syntax::loops::*;
 }
 
-pub use safety_tags_macros::tag;
+pub use safety_tags_macros::{requires, tag};
 pub use spec::{ArgKind, ContractKind, PropertyKind, PropertySpec};
 
 /// The `Ident` a contract uses for the `'static` lifetime. `'static` is a Rust

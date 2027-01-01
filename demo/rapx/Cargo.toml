@@ -5,3 +5,9 @@ edition = "2024"
 publish = false
 
 [workspace]
+
+[dependencies]
+safety-tags = { path = "../.." }
+
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(kani)'] }

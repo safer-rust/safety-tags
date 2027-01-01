@@ -154,6 +154,19 @@ pub trait Numbers<T: Copy, D: Copy> {
     }
 }
 
+fn numeric_condition<T: Copy, D: Copy, R: Copy>(
+    scope: &(impl Numbers<T, D> + ?Sized),
+    condition: safety_tags_syntax::numeric::Condition<'_>,
+) -> Option<Property<T, D, R>> {
+    use safety_tags_syntax::numeric::Condition;
+    let bind = |term| numeric_condition(scope, term);
+    Some(match condition {
+        Condition::Leaf(expr) => Property::from_numeric_predicates(vec![scope.predicate(expr)?]),
+        Condition::And(a, b) => Property::new_and(vec![bind(*a)?, bind(*b)?]),
+        Condition::Or(a, b) => Property::new_or(vec![bind(*a)?, bind(*b)?]),
+    })
+}
+
 /// Resolve a signature and assemble its primitive, preserving defaults and
 /// argument roles for each overload.
 pub fn primitive<T: Copy, D: Copy, R: Copy>(
@@ -171,10 +184,21 @@ pub fn primitive<T: Copy, D: Copy, R: Copy>(
         .position(|candidate| std::ptr::eq(*candidate, form))
         .ok_or(spec::FormError::NoMatch)?;
     let args = if spec.kind == PropertyKind::ValidNum {
-        let predicates = scope
-            .predicates(exprs)
-            .filter(|p| !p.is_empty())
-            .ok_or(spec::FormError::NoMatch)?;
+        // Preserve the compact atom for comparison lists and intervals.
+        let Some(predicates) = scope.predicates(exprs).filter(|p| !p.is_empty()) else {
+            let terms = exprs
+                .iter()
+                .map(|expr| {
+                    let tree = safety_tags_syntax::numeric::condition(expr).ok()?;
+                    numeric_condition(scope, tree)
+                })
+                .collect::<Option<Vec<_>>>()
+                .ok_or(spec::FormError::NoMatch)?;
+            if terms.is_empty() {
+                return Err(spec::FormError::NoMatch);
+            }
+            return Ok(Property::conjunction(terms));
+        };
         vec![PropertyArg::Predicates(predicates)]
     } else if spec.lowerings[form_index] == Some(spec::FormLowering::IndexAccess) {
         let [slice, index] = exprs else {

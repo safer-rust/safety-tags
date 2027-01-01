@@ -3,8 +3,8 @@ use safety_tags::{
     ir::{ContractExpr, NumericPredicate, Property, PropertyArg, RelOp},
     spec::{
         Align, CheckRequest, ComparisonOperands, InBound, IndexRange, IndicesDisjoint,
-        IndicesInBound, NoPaddingEvidence, NonNull, Null, Size, SliceOffset, SliceSelection,
-        SliceShape, Unwrap, ValidNum,
+        IndicesInBound, NoPaddingEvidence, NonNull, NonZST, Null, Size, SliceOffset,
+        SliceSelection, SliceShape, Unwrap, ValidNum, ZST,
     },
 };
 
@@ -16,11 +16,47 @@ fn n(value: u128) -> Arg {
 }
 
 #[test]
+fn alignment_uses_the_requested_type_independently_of_the_pointee() {
+    #[repr(align(8))]
+    struct Aligned([u8; 8]);
+
+    let mut storage = Aligned([0; 8]);
+    let p = storage.0.as_mut_ptr();
+    assert!(Align::check::<Aligned>(p));
+    let next = p.wrapping_add(1).cast_const();
+    assert!(Align::check::<u8>(next));
+    assert!(!Align::check::<Aligned>(next));
+    assert!(Align::check::<Aligned>(std::ptr::null::<u8>()));
+}
+
+#[test]
+fn null_checks_only_inspect_the_data_pointer() {
+    let null = std::ptr::null::<u8>();
+    let p = std::ptr::dangling_mut::<u8>();
+    assert!(Null::check(null) && !NonNull::check(null));
+    assert!(!Null::check(p) && NonNull::check(p));
+    let slice = std::ptr::slice_from_raw_parts(null, 5);
+    assert!(Null::check(slice) && !NonNull::check(slice));
+}
+
+#[test]
+fn type_size_matches_the_exact_byte_count() {
+    assert!(Size::check::<[u16; 3]>(6));
+    assert!(!Size::check::<[u16; 3]>(1));
+    assert!(ZST::check::<()>());
+    assert!(ZST::check::<[u32; 0]>());
+    assert!(!ZST::check::<u8>());
+    assert!(NonZST::check::<u32>());
+    assert!(!NonZST::check::<()>());
+    assert!(!NonZST::check::<[u8; 0]>());
+}
+
+#[test]
 fn address_and_layout_checks_preserve_unknowns() {
-    assert_eq!(Align::check(8, 0), None);
-    assert_eq!(Align::check(9, 4), Some(false));
-    assert_eq!(Align::check(8, 4), Some(true));
-    assert!(NonNull::check(u64::MAX) && Null::check(0));
+    assert_eq!(Align::check_address(8, 0), None);
+    assert_eq!(Align::check_address(9, 4), Some(false));
+    assert_eq!(Align::check_address(8, 4), Some(true));
+    assert!(NonNull::check_address(u64::MAX) && Null::check_address(0));
     assert!(Size::check_bytes(0, 0));
     assert!(Unwrap::check(-1, -1));
     let layout = Prop::new_atom(PropertyKind::NoPadding, vec![Arg::Ty(4)]);
