@@ -743,24 +743,6 @@
         "T",
         "count"
       ]
-    },
-    {
-      "any": [
-        {
-          "tag": "Trait",
-          "kind": "option",
-          "args": [
-            "T",
-            "Copy"
-          ]
-        },
-        {
-          "tag": "Alias",
-          "args": [
-            "src"
-          ]
-        }
-      ]
     }
   ],
   "core::intrinsics::copy::copy": [
@@ -1343,24 +1325,6 @@
         "src",
         "T",
         "count"
-      ]
-    },
-    {
-      "any": [
-        {
-          "tag": "Trait",
-          "kind": "option",
-          "args": [
-            "T",
-            "Copy"
-          ]
-        },
-        {
-          "tag": "Alias",
-          "args": [
-            "src"
-          ]
-        }
       ]
     },
     {
