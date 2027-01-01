@@ -1,6 +1,5 @@
 use super::Alive;
 use crate::formula::Logic;
-use crate::ir::{ContractExpr, PropertyArg};
 
 pub enum StorageEvidence<I> {
     Known(bool),
@@ -107,8 +106,7 @@ impl Alive {
 
 impl super::Alive {
     /// Checked at use. An explicit lifetime adds an independent obligation.
-    pub fn check_symbolic_storage<'a, T, D, R, L: Logic>(
-        _args: &super::AliveStorageArgs<'a, T, D, R>,
+    pub fn check_symbolic_storage<L: Logic>(
         logic: &L,
         evidence: AliveStorageEvidence<L::Int>,
     ) -> Option<L::Bool>
@@ -121,78 +119,40 @@ impl super::Alive {
 
 impl super::Alive {
     /// Checked at use. An explicit lifetime adds an independent obligation.
-    pub fn check_symbolic_lifetime<'a, T, D, R, L: Logic>(
-        args: &super::AliveLifetimeArgs<'a, T, D, R>,
+    pub fn check_symbolic_lifetime<L: Logic>(
         logic: &L,
         evidence: AliveLifetimeEvidence<L::Int>,
+        count: Option<u128>,
     ) -> Option<L::Bool>
     where
         L::Bool: std::ops::Not<Output = L::Bool>,
     {
-        match args.n {
-            Some(ContractExpr::Const(0)) => Some(logic.truth()),
-            None | Some(ContractExpr::Const(_)) => {
-                Alive::storage_condition(logic, evidence.storage, evidence.outlives)
-            }
-            Some(_) => None, // A symbolic byte count needs check_range_symbolic.
-        }
-    }
-}
-
-impl super::Alive {
-    /// Return the dangling flag and optional storage liveness for this pointer.
-    pub fn check_bound_storage<'a, T, D, R>(
-        args: &super::AliveStorageArgs<'a, T, D, R>,
-        storage: impl FnOnce(&PropertyArg<T, D, R>) -> (bool, Option<bool>),
-    ) -> Option<bool> {
-        let (dangling, live) = storage(args.p);
-        Alive::check(dangling, live)
-    }
-}
-
-impl super::Alive {
-    pub fn check_bound_lifetime<'a, T, D, R>(
-        args: &super::AliveLifetimeArgs<'a, T, D, R>,
-        storage: impl FnOnce(&PropertyArg<T, D, R>) -> (bool, Option<bool>),
-        outlives: impl FnOnce(&PropertyArg<T, D, R>, &super::LifetimeArg<'_, R>) -> Option<bool>,
-    ) -> Option<bool> {
-        let count = match args.n {
-            Some(ContractExpr::Const(n)) => Some(*n),
-            None => Some(1),
-            Some(_) => None,
-        };
-        Alive::check_range(args, count, || {
-            let (dangling, live) = storage(args.p);
-            Alive::combine(
-                Alive::check(dangling, live),
-                outlives(args.p, &args.lifetime),
-            )
-        })
-    }
-}
-
-impl super::Alive {
-    /// An empty range carries no storage lifetime obligation.
-    pub fn check_range<'a, T, D, R>(
-        _args: &super::AliveLifetimeArgs<'a, T, D, R>,
-        count: Option<u128>,
-        live: impl FnOnce() -> Option<bool>,
-    ) -> Option<bool> {
         match count {
-            Some(0) => Some(true),
-            Some(_) => live(),
-            None => live().filter(|valid| *valid),
+            Some(0) => Some(logic.truth()),
+            Some(_) => Self::storage_condition(logic, evidence.storage, evidence.outlives),
+            None => None,
         }
     }
-}
 
-impl super::Alive {
-    pub fn check_range_symbolic<'a, T, D, R, L: Logic>(
-        _args: &super::AliveLifetimeArgs<'a, T, D, R>,
-        logic: &L,
-        count: &L::Int,
-        live: L::Bool,
-    ) -> L::Bool {
+    /// Omitted counts mean one. An unresolved count may still be zero.
+    pub fn check_range(
+        count: Option<u128>,
+        dangling: bool,
+        live: Option<bool>,
+        outlives: Option<bool>,
+    ) -> Option<bool> {
+        if count == Some(0) {
+            return Some(true);
+        }
+        let holds = Self::combine(Self::check(dangling, live), outlives);
+        if count.is_none() {
+            holds.filter(|valid| *valid)
+        } else {
+            holds
+        }
+    }
+
+    pub fn check_range_symbolic<L: Logic>(logic: &L, count: &L::Int, live: L::Bool) -> L::Bool {
         logic.equal(count, &logic.zero()) | live
     }
 }

@@ -1,5 +1,4 @@
 use super::{Align, NonNull, Null};
-use crate::ir::PropertyArg;
 
 impl Null {
     /// Check the data pointer without dereferencing it.
@@ -43,36 +42,5 @@ impl Align {
     /// Check a resolved address and byte alignment. Zero alignment returns `None`.
     pub fn check_address(address: u64, alignment: u64) -> Option<bool> {
         Some(address.checked_rem(alignment)? == 0)
-    }
-}
-
-impl super::Null {
-    /// Resolve the data address of the declared pointer.
-    pub fn check_bound<'a, T, D, R>(
-        args: &super::NullArgs<'a, T, D, R>,
-        address: impl FnOnce(&PropertyArg<T, D, R>) -> Option<u64>,
-    ) -> Option<bool> {
-        Some(Null::check_address(address(args.p)?))
-    }
-}
-
-impl super::NonNull {
-    /// Resolve the data address of the declared pointer.
-    pub fn check_bound<'a, T, D, R>(
-        args: &super::NonNullArgs<'a, T, D, R>,
-        address: impl FnOnce(&PropertyArg<T, D, R>) -> Option<u64>,
-    ) -> Option<bool> {
-        Some(NonNull::check_address(address(args.p)?))
-    }
-}
-
-impl super::Align {
-    /// Resolve the data address of the declared pointer.
-    pub fn check_bound<'a, T, D, R>(
-        args: &super::AlignArgs<'a, T, D, R>,
-        address: impl FnOnce(&PropertyArg<T, D, R>) -> Option<u64>,
-        alignment: impl FnOnce(&T) -> Option<u64>,
-    ) -> Option<bool> {
-        Align::check_address(address(args.p)?, alignment(&args.t)?)
     }
 }

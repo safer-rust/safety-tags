@@ -2,7 +2,6 @@ use super::helpers::order_predicates;
 use super::{Allocated, InBound, Init};
 use crate::formula::Logic;
 use crate::intrinsic::Initialized;
-use crate::ir::{ContractExpr, PropertyArg};
 
 order_predicates! {
     impl Init {
@@ -133,31 +132,10 @@ impl<I, B> InitEvidence<I, B> {
     }
 }
 
-impl Initialized {
-    fn covers(&self, count: u64) -> bool {
-        Init::check_storage(self.live, || self.maybe_uninit)
-            && Init::check_elements(self.initialized, self.offset, count)
-    }
-}
-
-impl super::Init {
-    /// Resolve the prefix and inferred number of elements in the same unit.
-    pub fn check_bound_pointer<'a, T, D, R>(
-        args: &super::InitPointerArgs<'a, T, D, R>,
-        query: impl FnOnce(&PropertyArg<T, D, R>) -> Option<(Initialized, u64)>,
-    ) -> Option<bool> {
-        let (prefix, count) = query(args.p)?;
-        Some(prefix.covers(count))
-    }
-}
-
-impl super::Init {
-    pub fn check_bound_elements<'a, T, D, R>(
-        args: &super::InitElementsArgs<'a, T, D, R>,
-        count: impl FnOnce(&ContractExpr<T, D>) -> Option<u64>,
-        query: impl FnOnce(&PropertyArg<T, D, R>, &T) -> Option<Initialized>,
-    ) -> Option<bool> {
-        let n = crate::intrinsic::count(args.n, args.n_default, count)?;
-        Some(query(args.p, &args.t)?.covers(n))
+impl Init {
+    /// Check storage and prefix coverage in elements of the requested type.
+    pub fn check(prefix: &Initialized, count: u64) -> bool {
+        Self::check_storage(prefix.live, || prefix.maybe_uninit)
+            && Self::check_elements(prefix.initialized, prefix.offset, count)
     }
 }

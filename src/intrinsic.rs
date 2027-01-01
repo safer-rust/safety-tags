@@ -20,14 +20,3 @@ pub struct Initialized {
     pub initialized: u64,
     pub offset: u64,
 }
-
-pub(crate) fn count<T, D>(
-    expr: Option<&crate::ir::ContractExpr<T, D>>,
-    default: u64,
-    resolve: impl FnOnce(&crate::ir::ContractExpr<T, D>) -> Option<u64>,
-) -> Option<u64> {
-    match expr {
-        Some(n) => resolve(n),
-        None => Some(default),
-    }
-}

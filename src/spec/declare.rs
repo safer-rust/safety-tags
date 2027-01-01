@@ -6,10 +6,10 @@ macro_rules! define_properties {
     ($(
         $(#[$doc:meta])+
         $kind:ident $([$infer:ident])? ($($first:tt)*)
-        : $role:ident $(| $other:ident)* $([$first_lowering:ident])? => $view:ident :: $method:ident;
+        : $role:ident $(| $other:ident)* $([$first_lowering:ident])? => $view:ident :: $method:ident $(as $method_variant:ident)?;
         $(
             $name:ident ($($params:tt)*)
-            : $next:ident $(| $more:ident)* $([$lowering:ident])? => $next_view:ident :: $next_method:ident;
+            : $next:ident $(| $more:ident)* $([$lowering:ident])? => $next_view:ident :: $next_method:ident $(as $next_method_variant:ident)?;
         )*
     )*) => {
         $(
@@ -18,8 +18,8 @@ macro_rules! define_properties {
         define_properties!(@registry $(
             $(#[$doc])+
             $kind $(($infer))? [
-                ($($first)*) $([$first_lowering])? => $view::$method;
-                $(($($params)*) $([$lowering])? => $next_view::$next_method;)*
+                ($($first)*) $([$first_lowering])? => $view::$method $(as $method_variant)?;
+                $(($($params)*) $([$lowering])? => $next_view::$next_method $(as $next_method_variant)?;)*
             ] : $role $(| $other)*;
         )*);
     };
@@ -37,7 +37,7 @@ macro_rules! define_properties {
         $(#[$doc:meta])+
         $kind:ident $(($infer:ident))?
         [$(($($params:tt)*) $([$lowering:ident])?
-            => $view:ident :: $method:ident;)+]
+            => $view:ident :: $method:ident $(as $method_variant:ident)?;)+]
         : $role:ident $(| $other:ident)*;
     )*) => {
         /// Contract predicates and the additional forms used by the shared IR.
@@ -120,7 +120,7 @@ macro_rules! define_properties {
 
         safety_tags_macros::define_check_requests! {
             $($kind [$(($($params)*) $([$lowering])?
-                => $view::$method;)*];)*
+                => $view::$method $(as $method_variant)?;)*];)*
         }
     };
     (@infer pointee) => { true };

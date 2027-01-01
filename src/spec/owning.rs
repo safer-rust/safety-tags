@@ -42,73 +42,13 @@ pub struct OwningEvidence {
     pub competing_owner: bool,
 }
 
-impl OwningEvidence {
-    fn check(self) -> Option<bool> {
-        Owning::check(
-            self.dead,
-            || self.elements_own_pointees,
-            || (self.ownership, self.competing_owner),
+impl Owning {
+    pub fn check_evidence(evidence: OwningEvidence) -> Option<bool> {
+        Self::check(
+            evidence.dead,
+            || evidence.elements_own_pointees,
+            || (evidence.ownership, evidence.competing_owner),
         )
-    }
-}
-
-super::helpers::symbolic_check!(
-    Owning,
-    OwningPointerArgs,
-    check_symbolic_pointer,
-    check_bound_pointer,
-    OwningEvidence,
-    T,
-    D,
-    R
-);
-
-impl super::Owning {
-    pub fn check_bound_pointer<'a, T, D, R>(
-        _args: &super::OwningPointerArgs<'a, T, D, R>,
-        evidence: OwningEvidence,
-    ) -> Option<bool> {
-        evidence.check()
-    }
-}
-
-super::helpers::symbolic_check!(
-    Owning,
-    OwningTypedPointerArgs,
-    check_symbolic_typed_pointer,
-    check_bound_typed_pointer,
-    OwningEvidence,
-    T,
-    D,
-    R
-);
-
-impl super::Owning {
-    pub fn check_bound_typed_pointer<'a, T, D, R>(
-        _args: &super::OwningTypedPointerArgs<'a, T, D, R>,
-        evidence: OwningEvidence,
-    ) -> Option<bool> {
-        evidence.check()
-    }
-}
-
-super::helpers::symbolic_check!(
-    Owning,
-    OwningElementsArgs,
-    check_symbolic_elements,
-    check_bound_elements,
-    OwningEvidence,
-    T,
-    D,
-    R
-);
-
-impl super::Owning {
-    pub fn check_bound_elements<'a, T, D, R>(
-        _args: &super::OwningElementsArgs<'a, T, D, R>,
-        evidence: OwningEvidence,
-    ) -> Option<bool> {
-        evidence.check()
     }
 }
 

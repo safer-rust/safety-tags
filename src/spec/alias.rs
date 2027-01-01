@@ -159,13 +159,8 @@ pub enum AliasEvidence<'a> {
     },
 }
 
-super::helpers::symbolic_check!(Alias, AliasArgs, check_symbolic, check_bound, AliasEvidence<'_>, T: Copy + Eq, D, R);
-
 impl super::Alias {
-    pub fn check_bound<'a, T: Copy + Eq, D, R>(
-        _args: &super::AliasArgs<'a, T, D, R>,
-        evidence: AliasEvidence<'_>,
-    ) -> Option<bool> {
+    pub fn check(evidence: AliasEvidence<'_>) -> Option<bool> {
         let result = match evidence {
             AliasEvidence::Read {
                 hazard_accepted,

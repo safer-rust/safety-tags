@@ -1,5 +1,4 @@
 use super::ValidNum;
-use crate::ir::NumericPredicate;
 use crate::numeric::RelOp;
 
 impl ValidNum {
@@ -22,19 +21,20 @@ pub struct ComparisonOperands<I> {
     pub exclusive_end: bool,
 }
 
-impl super::ValidNum {
-    /// Check all comparisons on concrete operands. A missing operand returns
-    /// `None` even when an earlier comparison was false.
-    pub fn check_bound<'a, T, D, R, I: Ord>(
-        args: &super::ValidNumArgs<'a, T, D, R>,
-        mut resolve: impl FnMut(&NumericPredicate<T, D>) -> Option<ComparisonOperands<I>>,
+impl ValidNum {
+    /// Require every comparison to resolve, even after an earlier false result.
+    pub fn check_all<I: Ord>(
+        terms: impl IntoIterator<Item = Option<(RelOp, ComparisonOperands<I>)>>,
     ) -> Option<bool> {
-        let mut terms = args.condition.iter().map(|predicate| {
-            let pair = resolve(predicate)?;
-            let op = predicate.op.for_lhs(pair.exclusive_end);
-            Some(ValidNum::check(op, pair.lhs, pair.rhs))
+        let mut results = terms.into_iter().map(|term| {
+            let (op, pair) = term?;
+            Some(Self::check(
+                op.for_lhs(pair.exclusive_end),
+                pair.lhs,
+                pair.rhs,
+            ))
         });
-        let first = terms.next()??;
-        terms.try_fold(first, |all, term| Some(all & term?))
+        let first = results.next()??;
+        results.try_fold(first, |all, result| Some(all & result?))
     }
 }

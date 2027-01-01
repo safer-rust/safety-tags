@@ -6,12 +6,3 @@ impl RefSend {
         ContainNoType::check(evidence)
     }
 }
-
-impl super::RefSend {
-    pub fn check_bound<'a, T, D, R>(
-        args: &super::RefSendArgs<'a, T, D, R>,
-        unsynchronized: impl FnOnce(&T) -> super::Contains,
-    ) -> Option<bool> {
-        RefSend::check(unsynchronized(&args.t))
-    }
-}

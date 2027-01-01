@@ -1,5 +1,4 @@
 use super::Size;
-use crate::ir::ContractExpr;
 
 impl Size {
     /// Compare a resolved type size with the requested byte count.
@@ -40,15 +39,5 @@ impl Size {
     /// Every field must fit even when the complete layout is symbolic.
     pub fn check_fields(expected: u64, fields: impl IntoIterator<Item = Option<u64>>) -> bool {
         fields.into_iter().flatten().all(|n| n <= expected)
-    }
-}
-
-impl super::Size {
-    pub fn check_bound<'a, T, D, R>(
-        args: &super::SizeArgs<'a, T, D, R>,
-        size: impl FnOnce(&T) -> Option<u64>,
-        bytes: impl FnOnce(&ContractExpr<T, D>) -> Option<u64>,
-    ) -> Option<bool> {
-        Some(Size::check_bytes(size(&args.t)?, bytes(args.bytes)?))
     }
 }

@@ -2,7 +2,6 @@ use super::Allocated;
 use super::helpers::order_predicates;
 use crate::formula::Logic;
 use crate::intrinsic::Allocation;
-use crate::ir::{ContractExpr, PropertyArg};
 
 /// Facts a host resolves from the source operands of an `Allocated` contract.
 pub struct AllocatedEvidence<I, B = bool> {
@@ -25,34 +24,23 @@ order_predicates! {
 }
 
 impl Allocated {
-    /// Check a byte access using one verifier query. An unresolved allocation
-    /// stays unknown even for an empty access. The pointer is never dereferenced.
-    pub fn check_bytes<P>(
-        pointer: P,
-        bytes: u64,
-        allocation: impl FnOnce(P) -> Option<Allocation>,
-    ) -> Option<bool> {
-        Some(match allocation(pointer)? {
+    /// Check a byte access after the verifier checks provenance and any named allocator.
+    /// An empty access still requires an accepted allocation.
+    pub fn check_bytes(region: Allocation, bytes: u64) -> bool {
+        match region {
             Allocation::Rejected => false,
             Allocation::Region {
                 size_bytes,
                 offset_bytes,
             } => Self::check_offset_range(size_bytes, offset_bytes, bytes),
-        })
+        }
     }
 
-    /// Use the target's element size. An overflowing extent cannot fit in
-    /// any allocation represented by this interface.
-    pub fn check_elements<P>(
-        pointer: P,
-        element_bytes: u64,
-        count: u64,
-        allocation: impl FnOnce(P) -> Option<Allocation>,
-    ) -> Option<bool> {
-        let Some(bytes) = element_bytes.checked_mul(count) else {
-            return Some(false);
-        };
-        Self::check_bytes(pointer, bytes, allocation)
+    /// An overflowing byte extent cannot fit in a represented allocation.
+    pub fn check_elements(region: Allocation, element_bytes: u64, count: u64) -> bool {
+        element_bytes
+            .checked_mul(count)
+            .is_some_and(|bytes| Self::check_bytes(region, bytes))
     }
 
     /// Check storage evidence before checking the access range. A parameter
@@ -109,42 +97,5 @@ impl<I, B> AllocatedEvidence<I, B> {
                 &self.access_bytes,
             )
         }))
-    }
-}
-
-impl super::Allocated {
-    /// Resolve the inferred byte extent and the allocation containing the pointer.
-    pub fn check_bound_pointer<'a, T, D, R>(
-        args: &super::AllocatedPointerArgs<'a, T, D, R>,
-        bytes: impl FnOnce(&PropertyArg<T, D, R>) -> Option<u64>,
-        allocation: impl FnOnce(&PropertyArg<T, D, R>) -> Option<Allocation>,
-    ) -> Option<bool> {
-        Allocated::check_bytes(args.p, bytes(args.p)?, allocation)
-    }
-}
-
-impl super::Allocated {
-    /// A missing count uses the declared default. An unresolved expression stays unknown.
-    pub fn check_bound_elements<'a, T, D, R>(
-        args: &super::AllocatedElementsArgs<'a, T, D, R>,
-        size: impl FnOnce(&T) -> Option<u64>,
-        count: impl FnOnce(&ContractExpr<T, D>) -> Option<u64>,
-        allocation: impl FnOnce(&PropertyArg<T, D, R>) -> Option<Allocation>,
-    ) -> Option<bool> {
-        let n = crate::intrinsic::count(args.n, args.n_default, count)?;
-        Allocated::check_elements(args.p, size(&args.t)?, n, allocation)
-    }
-}
-
-impl super::Allocated {
-    /// A missing count uses the declared default. An unresolved expression stays unknown.
-    pub fn check_bound_allocator<'a, T, D, R>(
-        args: &super::AllocatedAllocatorArgs<'a, T, D, R>,
-        size: impl FnOnce(&T) -> Option<u64>,
-        count: impl FnOnce(&ContractExpr<T, D>) -> Option<u64>,
-        allocation: impl FnOnce(&PropertyArg<T, D, R>, &str) -> Option<Allocation>,
-    ) -> Option<bool> {
-        let n = crate::intrinsic::count(args.n, args.n_default, count)?;
-        Allocated::check_elements(args.p, size(&args.t)?, n, |p| allocation(p, args.allocator))
     }
 }

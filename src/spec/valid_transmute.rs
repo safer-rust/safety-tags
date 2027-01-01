@@ -29,13 +29,8 @@ pub struct ValidTransmuteEvidence {
     pub destination: (Option<u64>, Bits),
 }
 
-super::helpers::symbolic_check!(ValidTransmute, ValidTransmuteArgs, check_symbolic, check_bound, ValidTransmuteEvidence, T: Copy + Eq, D, R);
-
 impl super::ValidTransmute {
-    pub fn check_bound<'a, T: Copy + Eq, D, R>(
-        _args: &super::ValidTransmuteArgs<'a, T, D, R>,
-        evidence: ValidTransmuteEvidence,
-    ) -> Option<bool> {
+    pub fn check_evidence(evidence: ValidTransmuteEvidence) -> Option<bool> {
         ValidTransmute::check(evidence.identical, evidence.source, evidence.destination)
     }
 }

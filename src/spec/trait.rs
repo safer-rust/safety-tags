@@ -23,15 +23,10 @@ pub struct TraitEvidence {
     pub declared: bool,
 }
 
-super::helpers::symbolic_check!(Trait, TraitArgs, check_symbolic, check_bound, TraitEvidence, T: Copy + Eq, D, R);
-
 impl super::Trait {
-    pub fn check_bound<'a, T: Copy + Eq, D, R>(
-        args: &super::TraitArgs<'a, T, D, R>,
-        evidence: TraitEvidence,
-    ) -> Option<bool> {
+    pub fn check_evidence(name: &str, evidence: TraitEvidence) -> Option<bool> {
         Trait::check(
-            args.bound,
+            name,
             || evidence.copy,
             || evidence.sized,
             || evidence.declared,

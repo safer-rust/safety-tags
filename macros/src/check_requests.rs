@@ -20,6 +20,7 @@ struct Form {
     params: Vec<Parameter>,
     lowered: bool,
     method: Ident,
+    variant: Option<Ident>,
     tag: Ident,
 }
 
@@ -76,11 +77,18 @@ impl Parse for Form {
         let tag: Ident = input.parse()?;
         input.parse::<Token![::]>()?;
         let method: Ident = input.parse()?;
+        let variant = if input.peek(Token![as]) {
+            input.parse::<Token![as]>()?;
+            Some(input.parse()?)
+        } else {
+            None
+        };
         input.parse::<Token![;]>()?;
         Ok(Self {
             params,
             lowered,
             method,
+            variant,
             tag,
         })
     }
@@ -136,33 +144,6 @@ fn operand_binding(
     Ok((field, field_type, getter))
 }
 
-/// A shared check has one view. Named checks select distinct overloads,
-/// e.g. check_bound_typed_pointer selects TypedPointer.
-fn variant(method: &Ident) -> Result<Option<Ident>> {
-    if method == "check_bound" {
-        return Ok(None);
-    }
-    let name = method.to_string();
-    let suffix = name.strip_prefix("check_bound_").ok_or_else(|| {
-        syn::Error::new(
-            method.span(),
-            "expected check_bound or check_bound_<variant>",
-        )
-    })?;
-    let mut variant = String::new();
-    for word in suffix.split('_') {
-        let mut chars = word.chars();
-        let first = chars
-            .next()
-            .ok_or_else(|| syn::Error::new(method.span(), "empty variant"))?;
-        variant.push(first.to_ascii_uppercase());
-        variant.push_str(chars.as_str());
-    }
-    syn::parse_str(&variant)
-        .map(Some)
-        .map_err(|_| syn::Error::new(method.span(), "invalid check variant"))
-}
-
 impl Parse for Catalog {
     fn parse(input: ParseStream<'_>) -> Result<Self> {
         let mut declarations = Vec::new();
@@ -199,7 +180,7 @@ pub(super) fn expand(input: TokenStream) -> Result<TokenStream> {
                     "check must belong to the declared tag",
                 ));
             }
-            let variant = variant(&form.method)?;
+            let variant = form.variant.clone();
             groups.entry(variant).or_default().push((index, form));
         }
         let named_views = !groups.contains_key(&None);

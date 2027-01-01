@@ -1,7 +1,6 @@
 use super::InBound;
 use crate::formula::Logic;
 use crate::intrinsic::Allocation;
-use crate::ir::{ContractExpr, PropertyArg};
 
 /// A resolved slice index. Bounds are unsigned and ends are exclusive.
 /// An omitted end denotes the slice length, including for a full slice.
@@ -122,10 +121,9 @@ impl InBound {
             Self::check_forward(d, base, end, pointer, extent)
         }
     }
-}
 
-impl InBound {
-    fn movement(region: Allocation, extent: u64, backward: bool) -> bool {
+    /// Check a movement of `extent` bytes within the resolved allocation.
+    pub fn check_pointer(region: Allocation, extent: u64, backward: bool) -> bool {
         match region {
             Allocation::Rejected => false,
             Allocation::Region {
@@ -134,50 +132,18 @@ impl InBound {
             } => Self::check_offset(size_bytes, offset_bytes, extent, backward),
         }
     }
-}
 
-impl super::InBound {
-    /// Resolve the inferred movement in bytes and its direction.
-    pub fn check_bound_pointer<'a, T, D, R>(
-        args: &super::InBoundPointerArgs<'a, T, D, R>,
+    /// Check a movement of `count` elements. The caller resolves the default
+    /// count and passes the magnitude separately from the direction.
+    pub fn check_typed_pointer(
+        region: Allocation,
+        element_size: u64,
+        count: u64,
         backward: bool,
-        extent: impl FnOnce(&PropertyArg<T, D, R>) -> Option<u64>,
-        allocation: impl FnOnce(&PropertyArg<T, D, R>) -> Option<Allocation>,
-    ) -> Option<bool> {
-        Some(InBound::movement(
-            allocation(args.p)?,
-            extent(args.p)?,
-            backward,
-        ))
-    }
-}
-
-impl super::InBound {
-    /// Supply the magnitude of the element count and the direction separately.
-    pub fn check_bound_typed_pointer<'a, T, D, R>(
-        args: &super::InBoundTypedPointerArgs<'a, T, D, R>,
-        backward: bool,
-        size: impl FnOnce(&T) -> Option<u64>,
-        count: impl FnOnce(&ContractExpr<T, D>) -> Option<u64>,
-        allocation: impl FnOnce(&PropertyArg<T, D, R>) -> Option<Allocation>,
-    ) -> Option<bool> {
-        let count = crate::intrinsic::count(args.count, args.count_default, count)?;
-        let Some(bytes) = count.checked_mul(size(&args.t)?) else {
-            return Some(false);
+    ) -> bool {
+        let Some(bytes) = count.checked_mul(element_size) else {
+            return false;
         };
-        Some(InBound::movement(allocation(args.p)?, bytes, backward))
-    }
-}
-
-impl super::InBound {
-    pub fn check_bound_slice<'a, T, D, R>(
-        args: &super::InBoundSliceArgs<'a, T, D, R>,
-        len: impl FnOnce(&ContractExpr<T, D>) -> Option<usize>,
-        selection: impl FnOnce(&ContractExpr<T, D>) -> Option<SliceSelection<usize>>,
-    ) -> Option<bool> {
-        Some(InBound::check_selection(
-            &selection(args.index)?,
-            len(args.slice)?,
-        ))
+        Self::check_pointer(region, bytes, backward)
     }
 }

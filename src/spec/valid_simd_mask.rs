@@ -1,5 +1,4 @@
 use super::ValidSimdMask;
-use crate::ir::PropertyArg;
 
 impl ValidSimdMask {
     /// Check integer lanes using the element type's own bit width.
@@ -23,14 +22,5 @@ impl ValidSimdMask {
             .iter()
             .map(|lane| equal(lane, zero) | equal(lane, all_ones))
             .reduce(|a, b| a & b)
-    }
-}
-
-impl super::ValidSimdMask {
-    pub fn check_bound<'a, T, D, R, I: Copy + Eq + From<bool> + std::ops::Not<Output = I>>(
-        args: &super::ValidSimdMaskArgs<'a, T, D, R>,
-        lanes: impl FnOnce(&PropertyArg<T, D, R>) -> Option<Vec<I>>,
-    ) -> Option<bool> {
-        Some(ValidSimdMask::check(&lanes(args.mask)?))
     }
 }

@@ -12,7 +12,7 @@ impl Unreachable {
 }
 
 impl super::Unreachable {
-    pub const fn check_bound<'a, T, D, R>(_args: &super::UnreachableArgs<'a, T, D, R>) -> bool {
+    pub const fn check() -> bool {
         false
     }
 }

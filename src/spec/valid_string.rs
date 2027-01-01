@@ -59,74 +59,25 @@ impl<'a, T, D, R> super::ValidStringArgs<'a, T, D, R> {
     }
 }
 
-impl super::ValidString {
-    /// Iterator bytes must be complete and supplied in iteration order.
-    pub fn check_bound<'a, T, D, R>(
-        args: &super::ValidStringArgs<'a, T, D, R>,
-        bytes: &[u8],
-        length: impl FnOnce(&ContractExpr<T, D>) -> Option<usize>,
-    ) -> Option<bool> {
-        match args {
-            super::ValidStringArgs::Iterator(args) => {
-                ValidString::check_bound_iterator(args, bytes)
-            }
-            super::ValidStringArgs::Bytes(args) => {
-                ValidString::check_bound_bytes(args, bytes, length)
-            }
+impl ValidString {
+    /// Bounded reads require exactly the declared number of bytes.
+    pub fn check(input: Utf8Input<usize>, bytes: &[u8]) -> Option<bool> {
+        if matches!(input, Utf8Input::Bytes(n) if n != bytes.len()) {
+            return None;
         }
+        Some(Self::check_bytes(bytes))
     }
-}
-
-impl super::ValidString {
-    pub fn check_symbolic_iterator<'a, T, D, R, L: Logic>(
-        _args: &super::ValidStringIteratorArgs<'a, T, D, R>,
+    pub fn check_symbolic<L: Logic>(
         logic: &L,
+        input: Utf8Input<usize>,
         bytes: &[L::Int],
     ) -> Option<L::Bool>
     where
         L::Bool: std::ops::Not<Output = L::Bool>,
     {
-        logic.utf8_valid(bytes)
-    }
-}
-
-impl super::ValidString {
-    /// Supply the complete sequence in read order. An incomplete read stays unresolved.
-    pub fn check_bound_iterator<'a, T, D, R>(
-        _args: &super::ValidStringIteratorArgs<'a, T, D, R>,
-        bytes: &[u8],
-    ) -> Option<bool> {
-        Some(ValidString::check_bytes(bytes))
-    }
-}
-
-impl super::ValidString {
-    pub fn check_symbolic_bytes<'a, T, D, R, L: Logic>(
-        args: &super::ValidStringBytesArgs<'a, T, D, R>,
-        logic: &L,
-        bytes: &[L::Int],
-        length: impl FnOnce(&ContractExpr<T, D>) -> Option<usize>,
-    ) -> Option<L::Bool>
-    where
-        L::Bool: std::ops::Not<Output = L::Bool>,
-    {
-        if length(args.n)? != bytes.len() {
+        if matches!(input, Utf8Input::Bytes(n) if n != bytes.len()) {
             return None;
         }
         logic.utf8_valid(bytes)
-    }
-}
-
-impl super::ValidString {
-    /// Supply the complete sequence in read order. An incomplete read stays unresolved.
-    pub fn check_bound_bytes<'a, T, D, R>(
-        args: &super::ValidStringBytesArgs<'a, T, D, R>,
-        bytes: &[u8],
-        length: impl FnOnce(&ContractExpr<T, D>) -> Option<usize>,
-    ) -> Option<bool> {
-        if length(args.n)? != bytes.len() {
-            return None;
-        }
-        Some(ValidString::check_bytes(bytes))
     }
 }

@@ -17,17 +17,12 @@ pub struct UniInternalMutEvidence {
     pub clonable: bool,
 }
 
-super::helpers::symbolic_check!(UniInternalMut, UniInternalMutArgs, check_symbolic, check_bound, UniInternalMutEvidence, T: Copy + Eq, D, R);
-
 impl super::UniInternalMut {
-    pub fn check_bound<'a, T: Copy + Eq, D, R>(
-        _args: &super::UniInternalMutArgs<'a, T, D, R>,
-        evidence: UniInternalMutEvidence,
-    ) -> Option<bool> {
-        Some(UniInternalMut::check(
+    pub fn check_evidence(evidence: UniInternalMutEvidence) -> bool {
+        UniInternalMut::check(
             evidence.plain_write,
             || evidence.atomic_update,
             || evidence.clonable,
-        ))
+        )
     }
 }

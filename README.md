@@ -88,17 +88,27 @@ See the [demo](demo/README.md) for commands and harnesses.
 
 Use `Align::check::<u32>(p)` for a concrete pointer. For an IR property,
 `Align::from_property(&property)` binds the operands and
-`Align::check_bound(&args, address, alignment)` checks the resolved values.
+the verifier resolves the address and alignment for `Align::check_address(address, alignment)`.
 See the [reference](docs/reference.md#checking-a-property) for dynamic dispatch
 and overloaded tags.
+
+### Migrating from 0.12.5
+
+Version 0.12.6 changes the public checking API. Keep using `Tag::from_property`
+to bind operands. For implemented tags, replace `check_bound` calls with the
+[listed predicate](docs/reference.md#checks-by-declaration) on resolved values.
+For example, replace `NonNull::check_bound(&args, address)` with
+`address(args.p).map(NonNull::check_address)`. Propagate missing evidence as
+`None`. When a concrete verdict is needed in a solver, convert it to the
+solver's boolean type after checking the evidence.
 
 ### Migrating from 0.12.4
 
 Replace `TagArgs::from_property(property)` with `Tag::from_property(property)`.
-Replace `args.check(...)` with `Tag::check_bound(&args, ...)`. For overloads,
-use the method listed for the signature, such as
-`Allocated::check_bound_elements`. Symbolic checks follow the same convention
-with `check_symbolic`. The old `PropertyKind::WriteAccess` alias is removed.
+Follow the method listed for the selected signature. For example, resolve
+the allocation, element size and count before calling
+`Allocated::check_elements(region, element_size, count)`.
+The old `PropertyKind::WriteAccess` alias is removed.
 Use `PropertyKind::Writable`.
 
 ## Reference

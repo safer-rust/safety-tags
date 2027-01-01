@@ -333,13 +333,16 @@ fn character_contracts_cover_the_documented_boundaries() {
             let CheckRequest::ValidNum(args) = request else {
                 return None;
             };
-            spec::ValidNum::check_bound(&args, |pred| {
-                Some(ComparisonOperands {
-                    lhs: resolve(&pred.lhs)?,
-                    rhs: resolve(&pred.rhs)?,
-                    exclusive_end: false,
-                })
-            })
+            spec::ValidNum::check_all(args.condition.iter().map(|pred| {
+                Some((
+                    pred.op,
+                    ComparisonOperands {
+                        lhs: resolve(&pred.lhs)?,
+                        rhs: resolve(&pred.rhs)?,
+                        exclusive_end: false,
+                    },
+                ))
+            }))
         })
     };
     for path in [

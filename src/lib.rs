@@ -45,10 +45,10 @@
 //! let p = Property::<u8, u8, u8>::new_atom(PropertyKind::NonNull,
 //!     vec![PropertyArg::Expr(ContractExpr::Const(42))]);
 //! let args = NonNull::from_property(&p).unwrap();
-//! let verdict = NonNull::check_bound(&args, |p| match p.expr()? {
-//!     ContractExpr::Const(address) => (*address).try_into().ok(),
+//! let verdict = match args.p.expr() {
+//!     Some(ContractExpr::Const(address)) => u64::try_from(*address).ok().map(NonNull::check_address),
 //!     _ => None,
-//! });
+//! };
 //! assert_eq!(verdict, Some(true));
 //! ```
 

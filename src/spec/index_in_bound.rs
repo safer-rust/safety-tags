@@ -1,7 +1,6 @@
 use super::helpers::order_predicates;
 use super::{InBound, IndexInBound};
 use crate::formula::Logic;
-use crate::ir::{ContractExpr, PropertyArg};
 
 order_predicates! {
     impl IndexInBound {
@@ -26,6 +25,11 @@ order_predicates! {
 }
 
 impl IndexInBound {
+    /// Check a normalized element or half-open range against the slice length.
+    pub fn check(index: &super::SliceSelection<usize>, len: usize) -> bool {
+        InBound::check_selection(index, len)
+    }
+
     /// Checked when a normalized range index selects elements from a slice.
     /// Exclusive ranges may be empty. A scalar or inclusive selection must advance.
     pub fn check_range<D: Logic>(
@@ -40,19 +44,5 @@ impl IndexInBound {
         } else {
             InBound::check_nonempty_range(d, start, end, len)
         }
-    }
-}
-
-impl super::IndexInBound {
-    /// Resolve the index to a normalized element or half-open range.
-    pub fn check_bound<'a, T, D, R>(
-        args: &super::IndexInBoundArgs<'a, T, D, R>,
-        index: impl FnOnce(&PropertyArg<T, D, R>) -> Option<super::SliceSelection<usize>>,
-        len: impl FnOnce(&ContractExpr<T, D>) -> Option<usize>,
-    ) -> Option<bool> {
-        Some(InBound::check_selection(
-            &index(args.index)?,
-            len(args.len)?,
-        ))
     }
 }
