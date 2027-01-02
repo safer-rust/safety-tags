@@ -11,7 +11,7 @@ fn is_compound_role(arg: &FnArg) -> bool {
     let Type::Path(ty) = &*arg.ty else {
         return false;
     };
-    ["Ptr", "Expr", "Ty", "Ident"]
+    ["Ptr", "Expr", "Ident"]
         .iter()
         .any(|role| ty.path.is_ident(role))
 }

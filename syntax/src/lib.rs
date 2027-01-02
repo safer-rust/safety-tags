@@ -72,6 +72,37 @@ pub struct Declaration<T> {
     pub doc: Vec<String>,
 }
 
+/// Type parameters in tag declarations, optionally inferred from a pointer.
+pub fn type_params(input: ParseStream<'_>) -> syn::Result<Vec<(Ident, Option<Ident>)>> {
+    let mut types = Vec::new();
+    if input.parse::<Option<Token![<]>>()?.is_some() {
+        loop {
+            let ty: Ident = input.parse()?;
+            let source = if input.parse::<Option<Token![=]>>()?.is_some() {
+                let op: Ident = input.parse()?;
+                if op != "pointee" {
+                    return Err(syn::Error::new(op.span(), "expected pointee(pointer)"));
+                }
+                let args;
+                syn::parenthesized!(args in input);
+                let ptr: Ident = args.parse()?;
+                if !args.is_empty() {
+                    return Err(args.error("expected one pointer"));
+                }
+                Some(ptr)
+            } else {
+                None
+            };
+            types.push((ty, source));
+            if input.parse::<Option<Token![,]>>()?.is_none() || input.peek(Token![>]) {
+                break;
+            }
+        }
+        input.parse::<Token![>]>()?;
+    }
+    Ok(types)
+}
+
 pub fn parse<T>(
     input: ParseStream,
     resolve: impl Fn(Head) -> syn::Result<T>,
@@ -96,6 +127,7 @@ pub fn parse<T>(
         if !names.insert(name.clone()) {
             return Err(syn::Error::new(id.span(), "duplicate compound tag"));
         }
+        let types = type_params(input)?;
         let args;
         syn::parenthesized!(args in input);
         let mut params = Vec::new();
@@ -109,7 +141,7 @@ pub fn parse<T>(
             }
             let ty = if args.parse::<Option<Token![:]>>()?.is_some() {
                 let role = args.call(Ident::parse_any)?;
-                if !matches!(role.to_string().as_str(), "Ptr" | "Ty" | "Expr" | "Ident") {
+                if !matches!(role.to_string().as_str(), "Ptr" | "Expr" | "Ident") {
                     return Err(syn::Error::new(
                         role.span(),
                         "unknown compound argument role",
@@ -155,6 +187,32 @@ pub fn parse<T>(
             if !args.is_empty() {
                 args.parse::<Token![,]>()?;
             }
+        }
+        // Match the positional slots used by calls and the verifier.
+        let slot = type_layout(&name).map_or(usize::from(!params.is_empty()), |(slot, _, _)| slot);
+        for (i, (ty, source)) in types.into_iter().enumerate() {
+            if params.contains(&ty.to_string()) {
+                return Err(syn::Error::new(ty.span(), "duplicate parameter"));
+            }
+            if let Some(ptr) = source {
+                if slot != 1 || i != 0 || required != 1 || param_tys[0] != "Ptr" || ptr != params[0]
+                {
+                    return Err(syn::Error::new(
+                        ptr.span(),
+                        "expected pointee(first_pointer)",
+                    ));
+                }
+            } else {
+                if slot + i > required {
+                    return Err(syn::Error::new(
+                        ty.span(),
+                        "required parameter after optional parameter",
+                    ));
+                }
+                required += 1;
+            }
+            params.insert(slot + i, ty.to_string());
+            param_tys.insert(slot + i, "Ty".into());
         }
         if input.parse::<Option<Token![->]>>()?.is_some() {
             let output = input.parse::<Ident>()?;
@@ -544,11 +602,8 @@ fn type_to_arg_expr(ty: Type) -> Expr {
     Expr::Verbatim(ty.to_token_stream())
 }
 
-/// Insert explicit Rust type arguments at their positions in the contract IR.
-/// Both the proc macro and the runtime loader need this before binding names.
-pub fn lower_types(segment: &syn::PathSegment, args: &mut Vec<Expr>) -> syn::Result<()> {
-    let name = segment.ident.to_string();
-    let (start, count, values) = match name.as_str() {
+fn type_layout(name: &str) -> Option<(usize, usize, std::ops::RangeInclusive<usize>)> {
+    Some(match name {
         "ValidTransmute" | "SubsliceTransmute" => (0, 2, 0..=0),
         "ZST" | "NonZST" | "AtomicUpdate" | "NoInternalMut" | "NoPadding" | "NoRawPtr"
         | "RefSend" | "UniInternalMut" | "Uninit" => (0, 1, 0..=0),
@@ -560,13 +615,21 @@ pub fn lower_types(segment: &syn::PathSegment, args: &mut Vec<Expr>) -> syn::Res
         "InBound" | "Init" | "Typed" | "Writable" | "Owning" | "NonVolatile" | "Deref"
         | "ValidPtr" => (1, 1, 1..=2),
         "NonOverlap" => (2, 1, 2..=3),
-        _ if segment.arguments.is_none() => return Ok(()),
-        _ => {
-            return Err(syn::Error::new_spanned(
-                segment,
-                "unexpected type arguments",
-            ));
+        _ => return None,
+    })
+}
+
+/// Insert explicit Rust type arguments at their positions in the contract IR.
+/// Both the proc macro and the runtime loader need this before binding names.
+pub fn lower_types(segment: &syn::PathSegment, args: &mut Vec<Expr>) -> syn::Result<()> {
+    let name = segment.ident.to_string();
+    let (start, count, values) = match (type_layout(&name), &segment.arguments) {
+        (Some(layout), _) => layout,
+        // Crate-local compounds are checked against their declaration by the host.
+        (None, syn::PathArguments::AngleBracketed(g)) if !g.args.is_empty() => {
+            (usize::from(!args.is_empty()), g.args.len(), 0..=usize::MAX)
         }
+        _ => return Ok(()),
     };
     let syn::PathArguments::AngleBracketed(generics) = &segment.arguments else {
         // Only pointer forms with a count and no competing value overload

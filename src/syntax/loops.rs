@@ -121,6 +121,7 @@ impl LoopTerm {
             && let Ok(segment) = safety_tags_syntax::tag_call(call)
         {
             let mut args = call.args.iter().cloned().collect();
+            super::check_generics(segment)?;
             safety_tags_syntax::lower_types(segment, &mut args)?;
             // Loop hosts match reference mutability and associated types
             // against the actual array element using the expression tree.

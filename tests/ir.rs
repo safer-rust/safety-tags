@@ -840,7 +840,7 @@ fn compound_reports_keep_supplied_arguments_on_each_property() {
 #[test]
 fn compound_omits_only_absent_branches() {
     let mut tags = Registry::builtins().clone();
-    tags.register("Case(p: Ptr, T: Ty?) { NonNull(p) && (Size::<T>(0) || Size::<T>(1)) }")
+    tags.register("Case<T = pointee(p)>(p: Ptr) { NonNull(p) && (Size::<T>(0) || Size::<T>(1)) }")
         .unwrap();
     let case = tags.lookup("Case").unwrap();
     let display = |_: &str, expr: &Expr| safety_tags::compound::render_expr_src(expr);
@@ -1008,29 +1008,6 @@ fn pointer_tags_infer_before_overload_selection_and_expansion() {
             .call(tag, &[parse_quote!(Arg_0), parse_quote!(T)])
             .unwrap();
         assert_eq!(explicit[0].try_type_arg_at(1), Some("explicit"));
-        if tag != "Align" {
-            let counted = Scope
-                .call(
-                    tag,
-                    &[parse_quote!(Arg_0), parse_quote!(_), parse_quote!(0)],
-                )
-                .unwrap();
-            let spec = spec::find_spec(tag).unwrap();
-            if matches!(tag, "Allocated" | "Typed" | "Init") {
-                let call = safety_tags::syntax::parse_contract_attr(
-                    &format!("#[rapx::requires({tag}(Arg_0, 0))]"),
-                    "requires",
-                )
-                .unwrap()
-                .unwrap();
-                assert_eq!(Scope.call(tag, &call.args).unwrap(), counted);
-            }
-            let args = spec.bind_args(&counted[0]).unwrap();
-            let count = if tag == "InBound" { "count" } else { "n" };
-            assert_eq!(args.ty("T"), Some(&"node"));
-            assert_eq!(args.default_expr(count), Some(1));
-            assert_eq!(args.expr(count), Some(&E::Const(0)));
-        }
     }
     let attr = safety_tags::syntax::parse_contract_attr(
         "#[rapx::requires(ValidPtr(Arg_0, 3))]",

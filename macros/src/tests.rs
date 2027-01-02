@@ -2,19 +2,6 @@ use crate::compound::catalog;
 use quote::quote;
 
 #[test]
-fn pointee_default_requires_the_first_target() {
-    for params in [
-        quote!(p: Target, T: Ty = pointee(q)),
-        quote!(p: Expr, T: Ty = pointee(p)),
-        quote!(p: Target, n: Expr, T: Ty = pointee(p)),
-    ] {
-        let input = quote!(Align [(#params) => Align::check;];);
-        let error = crate::check_requests::expand(input).unwrap_err();
-        assert!(error.to_string().contains("expected pointee"), "{error}");
-    }
-}
-
-#[test]
 fn rejects_invalid_declarations() {
     for (input, diagnostic) in [
         (
@@ -30,7 +17,7 @@ fn rejects_invalid_declarations() {
             "default parameters must come last",
         ),
         (
-            quote!(A(T: Ty = 1) { Size::<T>(1) }),
+            quote!(A(p: Ptr = 1) { Null(p) }),
             "only Expr parameters accept integer defaults",
         ),
         (
@@ -50,13 +37,13 @@ fn rejects_invalid_declarations() {
             quote!(A(p) { let a = a; Null(a) }),
             "unbound predicate operand `a`",
         ),
-        (quote!(A(p: Ptr, p: Ty) { Null(p) }), "duplicate parameter"),
+        (quote!(A<p>(p: Ptr) { Null(p) }), "duplicate parameter"),
         (
             quote!(A(p: Unknown) { Null(p) }),
             "unknown compound argument role",
         ),
         (
-            quote!(A(p: Ptr?, t: Ty) { Typed(p, t) }),
+            quote!(A<T>(p: Ptr?, n: Expr) { Typed::<T>(p, n) }),
             "required parameter after optional parameter",
         ),
         (
@@ -93,7 +80,7 @@ fn concrete_types_select_rust_predicates() {
     for legacy in [
         quote!(NonEmpty(n: Expr) -> bool { n > 0 }),
         quote!(Readable(p: Ptr) -> bool { NonNull(p) }),
-        quote!(Sized(T: Ty) -> bool { Size::<T>(1) }),
+        quote!(Sized<T>() -> bool { Size::<T>(1) }),
         quote!(Read(p) { NonNull(p) }),
     ] {
         assert!(crate::rust_tag::expand(&tool, &legacy).unwrap().is_none());
@@ -214,11 +201,7 @@ fn preconditions_keep_the_tool_tag_and_lower_the_kani_predicate() {
 fn invalid_preconditions_cannot_disappear_silently() {
     for tag in [
         quote!(Unsupported(p)),
-        quote!(Null::<T>(p)),
-        quote!(Size::<T, U>(n)),
-        quote!(Align::<3>(p)),
-        quote!(Size(T, 1)),
-        quote!(Align(p, u32)),
+        quote!(Size::<T>()),
         quote!(Size::<T>(unsized)),
         quote!(ZST(T, 0)),
         quote!(NonZST(T, 0)),

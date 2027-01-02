@@ -18,4 +18,4 @@
 /// Reading a valid `T` value at `p` entails the type invariant, so
 /// `Init::<T>(p, n)` also asserts `Typed::<T>(p, n)` — but *not* the pointer-validity
 /// primitives (`NonNull`/`Allocated`/`InBound`), which are orthogonal.
-Init(p: Ptr, T: Ty, n: Expr) { Typed::<T>(p, n) }
+Init<T>(p: Ptr, n: Expr) { Typed::<T>(p, n) }

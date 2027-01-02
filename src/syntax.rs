@@ -315,7 +315,28 @@ pub(crate) const fn address_tag(
     }
 }
 
+fn check_generics(segment: &syn::PathSegment) -> SynResult<()> {
+    if !segment.arguments.is_none()
+        && let Some(spec) = crate::spec::find_spec(&segment.ident.to_string())
+        && !spec
+            .forms
+            .iter()
+            .any(|form| form.contains(&crate::ArgKind::Ty))
+    {
+        return Err(syn::Error::new_spanned(
+            segment,
+            "unexpected type arguments",
+        ));
+    }
+    Ok(())
+}
+
 pub fn predicate_parts(expr: &Expr) -> SynResult<(String, Vec<Expr>)> {
+    if let Expr::Call(call) = unparen(expr)
+        && let Ok(segment) = safety_tags_syntax::tag_call(call)
+    {
+        check_generics(segment)?;
+    }
     let (head, args) = safety_tags_syntax::predicate_parts(expr)?;
     Ok((resolve_head(head)?, args))
 }
@@ -408,6 +429,7 @@ fn parse_property_head(input: ParseStream<'_>) -> SynResult<AttrProperty> {
         content.parse::<Token![,]>()?;
     }
 
+    check_generics(segment)?;
     safety_tags_syntax::lower_types(segment, &mut args)?;
     Ok(AttrProperty {
         tag,

@@ -69,7 +69,7 @@ pub(super) fn infers_pointee(name: &str) -> bool {
     }
     Registry::builtins().lookup(name).is_some_and(|compound| {
         matches!(compound.param_tys.as_slice(), [ptr, ty, ..] if ptr == "Ptr" && ty == "Ty")
-            && compound.required <= 2
+            && compound.required == 1
     })
 }
 
@@ -107,8 +107,8 @@ impl CompoundSpec {
                                 self.name
                             ));
                         }
-                        // Keep a shorter call like Deref(p), but omit ZST(T)
-                        // and Size(T, 0) when T is absent.
+                        // Keep a shorter call like Deref(p), but omit ZST::<T>()
+                        // and Size::<T>(0) when T is absent.
                         if resolved.is_empty()
                             || args[idx..]
                                 .iter()

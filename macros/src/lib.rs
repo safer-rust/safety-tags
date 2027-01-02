@@ -65,10 +65,10 @@ mod compound;
 mod requires;
 mod rust_tag;
 
-/// Generate typed host-facing operand views from marked property declarations.
+/// Generate the tag registry and typed operand views from the same declarations.
 #[doc(hidden)]
 #[proc_macro]
-pub fn define_check_requests(input: TokenStream) -> TokenStream {
+pub fn define_properties(input: TokenStream) -> TokenStream {
     check_requests::expand(input.into())
         .unwrap_or_else(syn::Error::into_compile_error)
         .into()
@@ -88,8 +88,8 @@ mod tests;
 
 /// Declare a precondition for RAPx and Kani.
 ///
-/// Stack one attribute per condition. Supported forms are `Align(p, T)`,
-/// `Align(p)`, `Null(p)`, `NonNull(p)`, `Size(T, bytes)`, `ZST(T)`, `NonZST(T)`,
+/// Stack one attribute per condition. Supported forms are `Align::<T>(p)`,
+/// `Align(p)`, `Null(p)`, `NonNull(p)`, `Size::<T>(bytes)`, `ZST::<T>()`, `NonZST::<T>()`,
 /// `ValidNum(condition, ...)` and `ValidSimdMask(mask)`. Kani builds expand each
 /// attribute to a function contract and need `-Z function-contracts`.
 /// Comparisons may omit `ValidNum`, as in `requires(n > 0, n <= limit)`.

@@ -24,7 +24,7 @@ remains available.
 ## Contract sources
 
 [src/spec.rs](../src/spec.rs) declares tag signatures, roles and binding rules.
-[declare.rs](../src/spec/declare.rs) generates the registry and marker types.
+[The declaration macro](../macros/src/check_requests.rs) generates the registry, marker types and typed check requests.
 [signature.rs](../src/spec/signature.rs) resolves overloaded calls.
 [src/spec/compound.rs](../src/spec/compound.rs) declares the built-in
 compound tags.
@@ -127,9 +127,9 @@ Edit the `define_properties!` invocation in [src/spec.rs](../src/spec.rs).
 Each signature names the entry point a verifier uses after binding.
 
 ```rust,ignore
-Align(p: Target, T: Ty = pointee(p)): Precond => Align::check;
+Align<T = pointee(p)>(p: Target): Precond => Align::check;
 NonNull(p: Target): Precond => NonNull::check;
-Allocated(p: Target, T: Ty = pointee(p), n: Expr = 1): Precond => Allocated::check_elements as Elements;
+Allocated<T = pointee(p)>(p: Target, n: Expr = 1): Precond => Allocated::check_elements as Elements;
 Typed(p: Target): Precond => Typed::check as Pointer;
 ```
 
@@ -200,7 +200,7 @@ independent of the predicate. Multiple forms may use the same predicate.
 ```rust,ignore
 InBound(p: Target): Precond => InBound::check_pointer as Pointer;
 InBound(slice: Target, index: Expr): Precond [index_access] => InBound::check_selection as Slice;
-InBound(p: Target, T: Ty = pointee(p), count: Expr = 1): Precond => InBound::check_typed_pointer as TypedPointer;
+InBound<T = pointee(p)>(p: Target, count: Expr = 1): Precond => InBound::check_typed_pointer as TypedPointer;
 ```
 
 Omit `as` when all signatures share a single argument view, as in `Writable`.
@@ -215,8 +215,7 @@ bytes and `count` to a magnitude. Supply the movement direction separately.
 Call `InBound::check_typed_pointer(region, element_size, count, backward)`.
 An unresolved operand leaves the result unknown. Byte count overflow fails the check.
 
-Declare `T: Ty = pointee(p)` to infer the second argument from the first
-target. The signature binder resolves the type before selecting an overload.
+Declare `<T = pointee(p)>` to infer the type from the first target `p`. The signature binder resolves the type before selecting an overload.
 An explicit type takes precedence. In `Allocated(p, n)` the host resolves
 `n` as a count and infers the element type from `p`. Use `InBound::<_>(p, n)`
 for pointer bounds with an inferred type. The two-value form
@@ -242,7 +241,7 @@ Two signatures with identical roles cannot dispatch on distinct concrete
 Rust types such as `u8` and `u32`.
 
 A trailing `, ...` repeats the preceding parameter one or more times.
-For example, `ContainNoType(T: Ty, excluded: Ident, ...)` requires a type
+For example, `ContainNoType<T>(excluded: Ident, ...)` requires a type
 and at least one excluded name. `ValidNum(condition: Expr, ...)` requires
 at least one condition. `ValidNum(a < b, b < c, c < d)` checks all three
 comparisons. Within one argument, comparisons can be grouped with `&&`,
@@ -880,8 +879,7 @@ can declare type parameters inferred from its fields. For example, apply
 `tag!(BothNull<T>(a: *mut T, b: *mut T) -> bool { a.is_null() && b.is_null() });`
 as `#[rapx::invariant(BothNull(head, tail))]`. Both pointers must have the same
 pointee type. Explicit lifetime and const parameters are unsupported.
-The roles `Ptr`, `Ty`,
-`Expr`, and `Ident` select the compound grammar below.
+The roles `Ptr`, `Expr` and `Ident` select the compound grammar below.
 
 Rust bodies can contain local mutation and loops. RAPx can report `UNKNOWN`
 when it cannot resolve a memory access, model an operation, or finish a
@@ -893,7 +891,7 @@ with respect to the object being checked.
 Both `define_compounds!` and `tag!` accept tag calls, inline comparisons and
 nested `&&` and `||` expressions. For example, the predicate catalog maps
 `p.addr() != 0` to `NonNull(p)` and `p.addr() % align_of(T) == 0` to `Align::<T>(p)`.
-Parameter roles are optional. When specified, use `Ptr`, `Ty`, `Expr` or `Ident`.
+Declare types in angle brackets, as in `Readable<T>(p: Ptr)`. Value parameters can specify `Ptr`, `Expr` or `Ident`.
 Within one block, tag names must be unique and required parameters must
 precede optional ones. The return type is always boolean. You may omit
 `-> bool` for compatibility with earlier declarations.
@@ -916,15 +914,15 @@ Add a declaration to `define_compounds!` in
 [src/spec/compound.rs](../src/spec/compound.rs).
 
 ```rust,ignore
-ZST(T: Ty) -> bool {
+ZST<T>() -> bool {
     Size::<T>(0)
 }
 
-NonZST(T: Ty) -> bool {
+NonZST<T>() -> bool {
     ValidNum(size_of(T) != 0)
 }
 
-ValidPtr(p: Ptr, T: Ty?, n: Expr = 1) -> bool {
+ValidPtr<T = pointee(p)>(p: Ptr, n: Expr = 1) -> bool {
     NonNull(p) && (ZST::<T>() || ValidNum(n == 0) || Deref::<T>(p, n))
 }
 ```
@@ -974,14 +972,14 @@ name in contracts remains `Readable` in either case.
 
 use safety_tags::tag;
 
-tag!(Readable(p: Ptr, T: Ty, n: Expr = 1) -> bool {
+tag!(Readable<T>(p: Ptr, n: Expr = 1) -> bool {
     let a = p.addr();
     a != 0 && a % align_of(T) == 0 && Allocated::<T>(p, n) && Init::<T>(p, n)
 });
 ```
 
-Use `#[rapx::requires(Readable(ptr, u8))]` for one byte or
-`#[rapx::requires(Readable(ptr, u8, len))]` for an explicit count.
+Use `#[rapx::requires(Readable::<u8>(ptr))]` for one byte or
+`#[rapx::requires(Readable::<u8>(ptr, len))]` for an explicit count.
 The macro checks the declaration syntax at compile time. RAPx resolves the
 predicate names and expands the definition during analysis.
 
@@ -989,13 +987,13 @@ For a sized element type and an unsigned count, a predicate can query
 allocation metadata directly.
 
 ```rust,ignore
-tag!(Covered(p: Ptr, T: Ty, n: Expr = 1) -> bool {
+tag!(Covered<T>(p: Ptr, n: Expr = 1) -> bool {
     let a = allocation(p);
     alive(a) && base(a) <= p.addr() && p.addr() + size_of(T) * n <= end(a)
 });
 ```
 
-`Covered(ptr, u8, 3)` checks whether three bytes starting at `ptr` fit in
+`Covered::<u8>(ptr, 3)` checks whether three bytes starting at `ptr` fit in
 live storage. The exclusive end is `base(a) + size(a)`. RAPx obtains the
 allocation from pointer provenance. Missing provenance or an unknown
 endpoint can leave the obligation `UNKNOWN`. The boolean query `alive(a)`

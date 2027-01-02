@@ -1,4 +1,4 @@
-//! Generate typed views for declared safety properties.
+//! Generate the property registry and typed views from a single set of signatures.
 
 use std::collections::BTreeMap;
 
@@ -17,6 +17,8 @@ struct Parameter {
 }
 
 struct Form {
+    signature: String,
+    roles: Vec<Ident>,
     params: Vec<Parameter>,
     lowered: bool,
     infer_pointee: bool,
@@ -27,6 +29,9 @@ struct Form {
 
 impl Parse for Form {
     fn parse(input: ParseStream<'_>) -> Result<Self> {
+        let signature = input.fork();
+        let kind: Ident = input.parse()?;
+        let types = safety_tags_syntax::type_params(input)?;
         let operands;
         parenthesized!(operands in input);
         let mut params = Vec::<Parameter>::new();
@@ -35,28 +40,14 @@ impl Parse for Form {
             let name = operands.parse()?;
             operands.parse::<Token![:]>()?;
             let role: Ident = operands.parse()?;
-            let default = if operands.peek(Token![=]) {
-                operands.parse::<Token![=]>()?;
-                if role == "Ty" {
-                    let function: Ident = operands.parse()?;
-                    let args;
-                    parenthesized!(args in operands);
-                    let source: Ident = args.parse()?;
-                    if function != "pointee"
-                        || !args.is_empty()
-                        || !matches!(params.as_slice(), [p] if p.role == "Target" && p.name == source)
-                    {
-                        return Err(syn::Error::new(
-                            function.span(),
-                            "expected pointee(first_target) on the second parameter",
-                        ));
-                    }
-                    // The bound view always carries the resolved type.
-                    infer_pointee = true;
-                    None
-                } else {
-                    Some(operands.parse::<Lit>()?)
-                }
+            if role == "Ty" {
+                return Err(syn::Error::new(
+                    role.span(),
+                    "declare type parameters in <...>",
+                ));
+            }
+            let default = if operands.parse::<Option<Token![=]>>()?.is_some() {
+                Some(operands.parse::<Lit>()?)
             } else {
                 None
             };
@@ -77,6 +68,44 @@ impl Parse for Form {
                 variadic,
             });
         }
+        // The verifier stores types after the leading targets.
+        let slot = params.iter().take_while(|p| p.role == "Target").count();
+        for (i, (name, source)) in types.into_iter().enumerate() {
+            if let Some(source) = source {
+                if slot != 1 || i != 0 || params[0].name != source {
+                    return Err(syn::Error::new(
+                        source.span(),
+                        "expected pointee(first_target)",
+                    ));
+                }
+                infer_pointee = true;
+            }
+            params.insert(
+                slot + i,
+                Parameter {
+                    name,
+                    role: syn::parse_quote!(Ty),
+                    default: None,
+                    variadic: false,
+                },
+            );
+        }
+        let mut tokens = TokenStream::new();
+        while !signature.peek(Token![:]) {
+            tokens.extend([signature.parse::<proc_macro2::TokenTree>()?]);
+        }
+        let signature = tokens
+            .to_string()
+            .replace(" < ", "<")
+            .replace(" >", ">")
+            .replace(" (", "(")
+            .replace(" :", ":")
+            .replace(" ,", ",");
+        input.parse::<Token![:]>()?;
+        let mut roles = vec![input.parse::<Ident>()?];
+        while input.parse::<Option<Token![|]>>()?.is_some() {
+            roles.push(input.parse()?);
+        }
         let lowered = input.peek(syn::token::Bracket);
         if lowered {
             let lowering;
@@ -96,6 +125,12 @@ impl Parse for Form {
         }
         input.parse::<Token![=>]>()?;
         let tag: Ident = input.parse()?;
+        if tag != kind {
+            return Err(syn::Error::new(
+                tag.span(),
+                "check must belong to the declared tag",
+            ));
+        }
         input.parse::<Token![::]>()?;
         let method: Ident = input.parse()?;
         let variant = if input.peek(Token![as]) {
@@ -106,6 +141,8 @@ impl Parse for Form {
         };
         input.parse::<Token![;]>()?;
         Ok(Self {
+            signature,
+            roles,
             params,
             lowered,
             infer_pointee,
@@ -117,7 +154,7 @@ impl Parse for Form {
 }
 
 struct Declaration {
-    kind: Ident,
+    docs: Vec<syn::Attribute>,
     forms: Vec<Form>,
 }
 
@@ -170,17 +207,22 @@ impl Parse for Catalog {
     fn parse(input: ParseStream<'_>) -> Result<Self> {
         let mut declarations = Vec::new();
         while !input.is_empty() {
-            let kind: Ident = input.parse()?;
-            let forms_input;
-            bracketed!(forms_input in input);
-            let mut forms = Vec::new();
-            while !forms_input.is_empty() {
-                forms.push(forms_input.parse::<Form>()?);
+            let docs = input.call(syn::Attribute::parse_outer)?;
+            if docs.is_empty() {
+                return Err(input.error("expected a documented tag declaration"));
             }
-            input.parse::<Token![;]>()?;
-            if !forms.is_empty() {
-                declarations.push(Declaration { kind, forms });
+            let mut forms = vec![input.parse::<Form>()?];
+            while !input.is_empty() && !input.peek(Token![#]) {
+                let form: Form = input.parse()?;
+                if form.tag != forms[0].tag || form.roles != forms[0].roles {
+                    return Err(syn::Error::new(
+                        form.tag.span(),
+                        "overloads must share a tag and roles",
+                    ));
+                }
+                forms.push(form);
             }
+            declarations.push(Declaration { docs, forms });
         }
         Ok(Self { declarations })
     }
@@ -192,20 +234,92 @@ pub(super) fn expand(input: TokenStream) -> Result<TokenStream> {
     let mut variants = Vec::new();
     let mut routes = Vec::new();
     let mut inferred = Vec::new();
+    let mut kinds = Vec::new();
+    let mut markers = Vec::new();
+    let mut specs = Vec::new();
+    let mut contract_roles = Vec::new();
+    let mut variadics = Vec::new();
+    let mut defaults = Vec::new();
 
-    for Declaration { kind, forms } in catalog.declarations {
+    for Declaration { docs, forms } in catalog.declarations {
+        let kind = &forms[0].tag;
+        let roles: Vec<_> = forms[0]
+            .roles
+            .iter()
+            .map(|r| {
+                if r == "Option" {
+                    quote!(ContractKind::Option_)
+                } else {
+                    quote!(ContractKind::#r)
+                }
+            })
+            .collect();
+        let role = &roles[0];
+        let role_names = forms[0]
+            .roles
+            .iter()
+            .map(Ident::to_string)
+            .collect::<Vec<_>>()
+            .join(" | ");
+        let mut signatures = Vec::new();
+        let mut shapes = Vec::new();
+        let mut names = Vec::new();
+        let mut lowerings = Vec::new();
+        for form in &forms {
+            let signature = &form.signature;
+            let method = &form.method;
+            signatures.push(quote!(#[doc = concat!("\n\n`", #signature, "` → [`", stringify!(#kind), "::", stringify!(#method), "`]")]));
+            let operands = form.params.iter().map(|p| {
+                let role = &p.role;
+                let name = p.name.to_string();
+                if role == "Bool" {
+                    quote!(ArgKind::Bool(#name))
+                } else {
+                    quote!(ArgKind::#role)
+                }
+            });
+            let shape = quote!([#(#operands),*]);
+            if form.params.last().is_some_and(|p| p.variadic) {
+                variadics.push(quote!((Self::#kind, #shape) => true,));
+            }
+            let mut has_default = false;
+            for (i, p) in form.params.iter().enumerate() {
+                if let Some(value) = &p.default {
+                    if has_default {
+                        return Err(syn::Error::new(
+                            p.name.span(),
+                            "only one value default per form",
+                        ));
+                    }
+                    has_default = true;
+                    let role = &p.role;
+                    defaults.push(quote!((Self::#kind, #shape) => Some((#i, signature::DefaultArg::#role(#value))),));
+                }
+            }
+            let params = form.params.iter().map(|p| p.name.to_string());
+            names.push(quote!(&[#(#params),*]));
+            shapes.push(quote!(&#shape));
+            lowerings.push(if form.lowered {
+                quote!(Some(signature::FormLowering::IndexAccess))
+            } else {
+                quote!(None)
+            });
+        }
+        kinds.push(quote!(#(#docs)* #(#signatures)* #[doc = concat!("\n\nRoles: `", #role_names, "`")] #kind,));
+        markers.push(quote!(#(#docs)* #(#signatures)* pub struct #kind;));
+        contract_roles.push(quote!(Self::#kind => &[#(#roles),*],));
+        specs.push(quote!(PropertySpec {
+            tag: stringify!(#kind), kind: PropertyKind::#kind,
+            forms: &[#(#shapes),*], parameter_names: &[#(#names),*],
+            lowerings: &[#(#lowerings),*], contract_kind: #role,
+        }));
+
         if forms.iter().any(|form| form.infer_pointee) {
             inferred.push(kind.clone());
         }
         let args_type = format_ident!("{}Args", kind);
         let mut groups = BTreeMap::<_, Vec<_>>::new();
         for (index, form) in forms.iter().enumerate() {
-            if form.tag != kind {
-                return Err(syn::Error::new(
-                    form.tag.span(),
-                    "check must belong to the declared tag",
-                ));
-            }
             let variant = form.variant.clone();
             groups.entry(variant).or_default().push((index, form));
         }
@@ -355,7 +469,36 @@ pub(super) fn expand(input: TokenStream) -> Result<TokenStream> {
     }
 
     Ok(quote! {
+        /// Contract predicates and additional forms used by the shared IR.
+        #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+        pub enum PropertyKind {
+            #(#kinds)*
+            /// Unresolved or missing contract.
+            Unknown,
+            /// Equality of memory ranges with a loop-entry snapshot.
+            LoopEntryRangeEq,
+            /// Disjointness of the initialized prefix of a reference array.
+            NonOverlapPrefix,
+        }
+        #(#markers)*
+        /// Property signatures in verifier operand order.
+        pub static SPECS: &[PropertySpec] = &[#(#specs),*];
         impl PropertyKind {
+            /// Roles accepted by this tag.
+            pub const fn contract_roles(self) -> &'static [ContractKind] {
+                match self {
+                    #(#contract_roles)*
+                    Self::Unknown => &[ContractKind::Precond],
+                    Self::LoopEntryRangeEq | Self::NonOverlapPrefix => &[],
+                }
+            }
+            pub(crate) fn is_variadic(self, form: &[ArgKind]) -> bool {
+                match (self, form) { #(#variadics)* _ => false }
+            }
+            pub(crate) fn default_arg(self, form: &[ArgKind]) -> Option<(usize, signature::DefaultArg)> {
+                match (self, form) { #(#defaults)* _ => None }
+            }
+
             /// Whether the signature binder should infer an omitted second argument.
             pub(crate) const fn infer_pointee(self) -> bool {
                 match self {
