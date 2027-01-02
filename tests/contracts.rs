@@ -539,6 +539,21 @@ fn variadic_calls_preserve_interval_and_conjunction_syntax() {
 }
 
 #[test]
+fn transmute_reexports_share_the_intrinsic_contract() {
+    for path in [
+        "std::mem::transmute",
+        "core::mem::transmute",
+        "core::intrinsics::transmute",
+    ] {
+        let Some([entry]) = safety_tags::json::requirements(path) else {
+            panic!("expected one precondition for {path}");
+        };
+        assert_eq!(entry.tag, "ValidTransmute", "{path}");
+        assert_eq!(entry.args, ["Src", "Dst"], "{path}");
+    }
+}
+
+#[test]
 fn offset_from_checks_nonzero_size_only_at_the_intrinsic() {
     use safety_tags::json::requirements;
 
