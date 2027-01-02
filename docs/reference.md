@@ -839,40 +839,36 @@ evidence only for the same forward byte range.
 
   For example, when creating `&mut *p` while a shared `&u32` remains live,
   `current` is `Access::Exclusive`. The shared reference contributes
-  `AliasFact::Shared { overlaps: Some(overlap), freeze: true }` to
+  `AliasFact::SharedBorrow { overlaps: Some(overlap), freeze: true }` to
   `initial_state`. A later write through a separate pointer contributes an
   `AccessEvent` with `AccessKind::Write` and its own guard and overlap predicate.
   The host can keep both overlap predicates symbolic.
   Use `AliasFact::Source` for the permission granted by a source reference.
-  A shared source cannot grant exclusive access. For a returned view with
-  no backing borrow, field protection or caller obligation, use
-  `AliasFact::RawReturn`. This conflicts with exclusive access and leaves
-  shared access unresolved. Check storage and return lifetimes with `Alive`
-  and write permissions with `Writable`.
+  A shared source cannot grant exclusive access. Use `AliasFact::Unbacked`
+  when no permission protects a view. This conflicts with exclusive access
+  and leaves shared access unresolved. The host tracks missing evidence
+  separately, including escapes without a delegated caller obligation.
 
-  For a direct dereference of a raw parameter, pass `RawInput` with the
-  escape condition and whether the caller accepted the hazard. An escape
-  without delegation leaves the result unresolved. For `FieldAccess`, pass
-  the receiver permissions of both functions and whether the other function
-  writes through the field or exposes the pointer. A shared peer can do
-  either to cause a conflict. An exclusive peer conflicts only when the
-  current receiver is exclusive and the peer writes through the field.
+  Use `AliasFact::Independent` for an independent permission with a guard
+  and an overlap predicate. A retained read-only permission is shared.
+  A live unrelated mutable reference or unrestricted access through a
+  public field gives exclusive access. The host determines which permissions
+  are available through fields and methods.
 
-  For a competing shared borrow, supply the overlap predicate and whether the pointee implements
-  `Freeze`. For an exclusive borrow, supply overlap, derivation, parent
-  inactivity and a containment predicate. Use `None` for missing bounds.
-  A derived borrow within an inactive parent is allowed. Insufficient
-  evidence for this rule leaves the overlapping case unresolved.
-  Use `Retained` for a private raw field or a view retained across ownership
-  transfer and `Exposed` for unrestricted access through a public field.
+  For a live shared reference use `SharedBorrow` with the pointee's `Freeze`
+  status. For a reborrow from an exclusive reference use `Parent` with
+  the parent's inactivity and a containment predicate. Use `None` for
+  missing bounds. A derived borrow within an inactive parent is allowed.
+  Insufficient evidence leaves the overlapping case unresolved.
   Each `AccessEvent` carries an independent access, a path and liveness
   guard, and an overlap predicate. Exclude accesses authorized by the view.
   Shared views allow independent reads and privately retained aliases.
 
-  All four checks return `AliasConstraints`. Each `AliasCondition` combines
-  opaque predicates such as event guards and byte overlap. For concrete
-  booleans use `holds()`. A symbolic host translates the conditions into
-  its own formulas and supplies the checkpoint path constraints separately.
+  All four checks return `AliasConstraints`. Checks combine guards and
+  overlaps with the host type's boolean operators. Each `AliasCondition`
+  holds a literal or one host predicate. Use `resolve(std::convert::identity)`
+  for Rust booleans or `resolve(Bool::from_bool)` for Z3. The host supplies
+  the checkpoint path constraints separately.
   Solve `conflict` under the checkpoint path constraints.
   If it is feasible, report a conflict. If it is infeasible, check
   `unknown` under the same constraints. Establish safety only when both

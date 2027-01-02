@@ -944,7 +944,10 @@ const CONFLICT: (bool, bool) = (true, false);
 const UNKNOWN: (bool, bool) = (false, true);
 
 fn outcome(c: spec::AliasConstraints<bool>) -> (bool, bool) {
-    (c.conflict.holds(), c.unknown.holds())
+    (
+        c.conflict.resolve(std::convert::identity),
+        c.unknown.resolve(std::convert::identity),
+    )
 }
 
 #[test]
@@ -984,7 +987,7 @@ fn shared_views_need_no_overlap_evidence() {
     assert_eq!(
         borrow(
             spec::Access::Shared,
-            spec::AliasFact::Shared {
+            spec::AliasFact::SharedBorrow {
                 overlaps: None,
                 freeze: true
             }
@@ -998,15 +1001,14 @@ fn disjoint_views_do_not_conflict() {
     use spec::{Access, AliasFact};
     for view in [Access::Shared, Access::Exclusive] {
         for fact in [
-            AliasFact::Shared {
+            AliasFact::SharedBorrow {
                 overlaps: Some(false),
                 freeze: true,
             },
-            AliasFact::Exclusive {
+            AliasFact::Independent {
+                access: Access::Exclusive,
+                guard: true,
                 overlaps: Some(false),
-                derived: false,
-                inactive: false,
-                within_parent: None,
             },
         ] {
             assert_eq!(borrow(view, fact), NO_CONFLICT);
@@ -1025,7 +1027,7 @@ fn exclusive_access_over_a_shared_view_requires_freeze_to_report_conflict() {
         assert_eq!(
             borrow(
                 spec::Access::Exclusive,
-                spec::AliasFact::Shared { overlaps, freeze }
+                spec::AliasFact::SharedBorrow { overlaps, freeze }
             ),
             expected
         );
@@ -1037,27 +1039,33 @@ fn exclusive_parent_requires_a_proven_reborrow_for_either_child_access() {
     use spec::{Access, AliasFact};
     for view in [Access::Shared, Access::Exclusive] {
         for overlaps in [Some(true), None] {
-            let check = |derived, inactive, within_parent| {
+            let check = |inactive, within_parent| {
                 borrow(
                     view,
-                    AliasFact::Exclusive {
+                    AliasFact::Parent {
                         overlaps,
-                        derived,
                         inactive,
                         within_parent,
                     },
                 )
             };
             assert_eq!(
-                check(false, false, None),
+                borrow(
+                    view,
+                    AliasFact::Independent {
+                        access: Access::Exclusive,
+                        guard: true,
+                        overlaps
+                    }
+                ),
                 if overlaps.is_some() {
                     CONFLICT
                 } else {
                     UNKNOWN
                 }
             );
-            assert_eq!(check(true, false, None), UNKNOWN);
-            assert_eq!(check(true, true, Some(true)), NO_CONFLICT);
+            assert_eq!(check(false, None), UNKNOWN);
+            assert_eq!(check(true, Some(true)), NO_CONFLICT);
         }
     }
 }
@@ -1068,7 +1076,7 @@ fn ownership_transfer_excludes_access_through_the_old_pointer() {
     let check = |events: Vec<_>| {
         !Alias::check_accesses(Access::Exclusive, [], events)
             .conflict
-            .holds()
+            .resolve(std::convert::identity)
     };
     assert!(check(vec![]));
     for kind in [Read, Write, Escape] {
