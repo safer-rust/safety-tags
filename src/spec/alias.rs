@@ -17,11 +17,13 @@ pub enum Access {
     Exclusive,
 }
 
-/// An operation through an independent alias while a view is live.
+/// An operation affecting a borrowed or manually dropped value.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum AccessKind {
     Read,
     Write,
+    /// Replace the entire dropped value without reading its old contents.
+    Reinitialize,
     /// An operation that may invalidate the backing storage.
     Invalidate,
     /// The original pointer escapes to a call with unrestricted access.
@@ -130,6 +132,29 @@ impl Alias {
         events.into_iter().fold(logic.truth(), |safe, event| {
             safe & Self::check_access(logic, view, event)
         })
+    }
+
+    /// After a manual drop, accesses must wait for whole-value reinitialization.
+    /// Supply events in execution order on one path, including any read of the
+    /// old value before the assignment that replaces it.
+    pub fn check_drop<D: Logic>(
+        logic: &D,
+        events: impl IntoIterator<Item = AccessEvent<D::Bool>>,
+    ) -> D::Bool
+    where
+        D::Bool: Clone + Not<Output = D::Bool>,
+    {
+        let mut dropped = logic.truth();
+        let mut safe = logic.truth();
+        for event in events {
+            let active = event.guard & event.overlaps;
+            if event.kind == AccessKind::Reinitialize {
+                dropped = dropped & !active;
+            } else {
+                safe = safe & !(dropped.clone() & active);
+            }
+        }
+        safe
     }
 
     // Ownership duplication and transfer

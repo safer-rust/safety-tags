@@ -85,6 +85,7 @@ define_properties! {
         Alias::check_borrow,
         Alias::check_access,
         Alias::check_accesses,
+        Alias::check_drop,
         Alias::check_read,
         Alias::check_copy,
         Alias::check_ownership_transfer,

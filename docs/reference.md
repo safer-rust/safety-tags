@@ -132,6 +132,7 @@ Alias(p: Target): Hazard => [
     Alias::check_borrow,
     Alias::check_access,
     Alias::check_accesses,
+    Alias::check_drop,
     Alias::check_read,
     Alias::check_copy,
     Alias::check_ownership_transfer,
@@ -471,6 +472,7 @@ argument selects the required alignment independently of the pointer type.
 | `Alias(p)` | `Alias::check_borrow` | New reference and one live reference |
 | `Alias(p)` | `Alias::check_access` | One later access while the view is live |
 | `Alias(p)` | `Alias::check_accesses` | All later accesses to a view |
+| `Alias(p)` | `Alias::check_drop` | Ordered accesses after a manual drop |
 | `Alias(p)` | `Alias::check_read` | Read from the source, as in `ptr::read` |
 | `Alias(p)` | `Alias::check_copy` | Memory copy from the source, as in `ptr::copy` |
 | `Alias(p)` | `Alias::check_ownership_transfer` | Ownership transfer, as in `Box::from_raw` |
@@ -857,6 +859,10 @@ evidence only for the same forward byte range.
   incompatible event the condition is `!(guard && overlaps)`. Solve the
   negated conjunction under the path constraints at the borrow. If it cannot identify the operation or establish that the required
   checks are complete, report `Unknown` unless a conflict is already known.
+  For `ManuallyDrop::drop`, pass one path at a time to `Alias::check_drop`.
+  A read or another drop before full replacement conflicts. Use
+  `AccessKind::Reinitialize` only for whole-value replacement. A partial
+  write does not restore the value. A later drop starts a new check.
   For a read, call `Alias::check_read(is_copy, effect)`. When the pointee
   implements `Copy`, pass `ReadEffect::Unknown` to skip tracing the result.
   For a memory copy, call `Alias::check_copy(is_copy)`. Without proof of
