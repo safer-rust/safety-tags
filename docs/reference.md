@@ -557,11 +557,15 @@ Use `SliceShape::Thin` only for a known thin result. A slice requires both
 the actual and expected lengths. Bounds are checked separately.
 
 `AliveArgs` provides `p`, an optional `lifetime` and an optional count expression `n`.
-Pass `Some(true)` to `Alive::check` when no lifetime is required. Otherwise,
-use the outlives result for the requested `LifetimeArg::Region` or
-`LifetimeArg::Named`. An omitted count means `Some(1)`. Pass `None` for
-an unresolved expression or unknown lifetime relation. A zero count
-satisfies the check even when the pointer is dangling.
+Call `Alive::check(state, lifetimes)` once. Supply `AliveState` with the
+pointer's dangling status, storage facts and whether the range is empty.
+Omitting the count means one element. An unresolved count leaves `empty`
+unknown. A zero count satisfies the check even for a dangling pointer.
+
+Pass an empty list for storage alone. Include one `AliveLifetime` for each
+explicit or return lifetime. An unknown source leaves `outlives` unresolved.
+A definite violation takes priority over missing evidence on another
+requirement. The verifier resolves symbolic facts under its path constraints.
 
 The verifier handles zero-sized accesses, concrete offsets, typed storage
 and recorded subranges separately. A known dead allocation fails the rule

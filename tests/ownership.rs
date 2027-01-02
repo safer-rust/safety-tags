@@ -1,39 +1,56 @@
 use safety_tags::ownership::*;
-use safety_tags::spec::{Alive, Owning, PtrFrom};
+use safety_tags::spec::{Alive, AliveLifetime, AliveState, AliveStorage, Owning, PtrFrom};
 
 #[test]
 fn lifetime_bounds_are_queried_only_for_distinct_nonstatic_regions() {
-    let unused = || unreachable!();
-    assert!(Alive::check_outlives("a", "a", "static", unused));
-    assert!(Alive::check_outlives("static", "a", "static", unused));
-    assert!(!Alive::check_outlives("a", "static", "static", unused));
-    assert!(Alive::check_outlives("a", "b", "static", || true));
-    assert!(!Alive::check_outlives("b", "a", "static", || false));
+    let unused: fn(&str, &str) -> bool = |_, _| unreachable!();
+    let covers = |src, req, bounds: fn(&str, &str) -> bool| {
+        AliveLifetime::from_regions(Some(src), req, "static", bounds).outlives
+    };
+    assert_eq!(covers("a", "a", unused), Some(true));
+    assert_eq!(covers("static", "a", unused), Some(true));
+    assert_eq!(covers("a", "static", unused), Some(false));
+    assert_eq!(covers("a", "b", |_, _| true), Some(true));
+    assert_eq!(covers("b", "a", |_, _| false), Some(false));
 }
 
 #[test]
 fn current_liveness_requires_storage_evidence() {
-    let check = |dangling, live| Alive::check(dangling, live, Some(true), Some(1));
-    assert_eq!(check(false, None), None);
-    assert_eq!(check(true, None), Some(false));
-    assert_eq!(check(true, Some(true)), Some(false));
-    assert_eq!(check(false, Some(false)), Some(false));
-    assert_eq!(check(false, Some(true)), Some(true));
+    let check = |dangling, storage| {
+        Alive::check(
+            AliveState {
+                dangling,
+                storage,
+                ..Default::default()
+            },
+            [],
+        )
+    };
+    assert_eq!(check(false, AliveStorage::Unknown), None);
+    assert_eq!(check(true, AliveStorage::Unknown), Some(false));
+    assert_eq!(check(true, AliveStorage::Live), Some(false));
+    assert_eq!(check(false, AliveStorage::Dead), Some(false));
+    assert_eq!(check(false, AliveStorage::Live), Some(true));
 }
 
 #[test]
 fn explicit_lifetime_needs_source_evidence() {
-    let covers = |src, dest| Alive::check_outlives(src, dest, "static", || false);
-    assert_eq!(Alive::check_lifetime(|| None, None, covers), Some(true));
-    assert_eq!(Alive::check_lifetime(|| None, Some("a"), covers), None);
-    assert_eq!(
-        Alive::check_lifetime(|| Some("a"), Some("static"), covers),
-        Some(false)
-    );
-    assert_eq!(
-        Alive::check_lifetime(|| Some("static"), Some("a"), covers),
-        Some(true)
-    );
+    let state = AliveState {
+        storage: AliveStorage::Live,
+        ..Default::default()
+    };
+    let covers = |src, req| {
+        Alive::check(
+            state,
+            [AliveLifetime::from_regions(src, req, "static", |_, _| {
+                false
+            })],
+        )
+    };
+    assert_eq!(Alive::check(state, []), Some(true));
+    assert_eq!(covers(None, "a"), None);
+    assert_eq!(covers(Some("a"), "static"), Some(false));
+    assert_eq!(covers(Some("static"), "a"), Some(true));
 }
 
 #[test]
@@ -147,21 +164,38 @@ fn transfer_requires_the_same_owner_and_root() {
 
 #[test]
 fn lifetime_evidence_distinguishes_unknown_from_failure() {
-    assert_eq!(Alive::check_heap_static_lifetime(true), Some(false));
-    assert_eq!(Alive::check_heap_static_lifetime(false), None);
-    assert_eq!(Alive::check_external_liveness(false, false, || false), None);
-    assert_eq!(
-        Alive::check_external_liveness(false, false, || true),
-        Some(false)
-    );
-    assert_eq!(
-        Alive::check_external_liveness(true, false, || unreachable!()),
-        Some(true)
-    );
-    assert_eq!(
-        Alive::check_external_liveness(false, true, || unreachable!()),
-        Some(true)
-    );
+    let storage = |storage| AliveState {
+        storage,
+        ..Default::default()
+    };
+    let heap = |local_owner| {
+        Alive::check(
+            storage(AliveStorage::Heap {
+                base_non_null: Some(true),
+                local_owner,
+            }),
+            [AliveLifetime {
+                required_static: true,
+                outlives: None,
+            }],
+        )
+    };
+    assert_eq!(heap(true), Some(false));
+    assert_eq!(heap(false), None);
+    let external = |live_reference, live_owner, known_origin| {
+        Alive::check(
+            storage(AliveStorage::External {
+                live_reference,
+                live_owner,
+                known_origin,
+            }),
+            [],
+        )
+    };
+    assert_eq!(external(false, false, false), None);
+    assert_eq!(external(false, false, true), Some(false));
+    assert_eq!(external(true, false, false), Some(true));
+    assert_eq!(external(false, true, false), Some(true));
 }
 
 #[test]
@@ -175,15 +209,22 @@ fn resource_identity_does_not_prove_temporal_properties() {
 
 #[test]
 fn returned_reference_requires_source_evidence_for_a_required_region() {
-    let unused = |_: u8, _: u8| unreachable!();
-    assert_eq!(
-        Alive::check_lifetime(|| unreachable!(), None, unused),
-        Some(true)
-    );
-    assert_eq!(Alive::check_lifetime(|| None, Some(1), unused), None);
+    let state = AliveState {
+        storage: AliveStorage::Live,
+        ..Default::default()
+    };
+    let returned = |src, req| AliveLifetime::from_regions(src, req, u8::MAX, |src, req| src >= req);
+    assert_eq!(Alive::check(state, []), Some(true));
+    assert_eq!(Alive::check(state, [returned(None, 1)]), None);
     for (source, required, expected) in [(1, 2, false), (2, 1, true)] {
         assert_eq!(
-            Alive::check_lifetime(|| Some(source), Some(required), |src, req| src >= req),
+            Alive::check(
+                state,
+                [
+                    returned(Some(source), source),
+                    returned(Some(source), required)
+                ]
+            ),
             Some(expected)
         );
     }
