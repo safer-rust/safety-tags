@@ -92,6 +92,15 @@ requested type to `args.t`. The verifier resolves both before checking alignment
 See the [reference](docs/reference.md#checking-a-property) for dynamic dispatch
 and overloaded tags.
 
+### Migrating from 0.12.6
+
+Move explicit types into angle brackets in tag declarations and calls.
+For example, declare `Align<T = pointee(p)>(p: Target)` and write
+`Align::<u32>(p)` in contracts. Use `Align(p)` to infer the pointee type.
+Write `Size::<T>(bytes)` and `NonZST::<T>()` for layout checks.
+For a pointer count, use `InBound::<_>(p, n)` to distinguish it from
+the slice form `InBound(slice, index)`.
+
 ### Migrating from 0.12.5
 
 Version 0.12.6 changes the public checking API. Keep using `Tag::from_property`
