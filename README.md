@@ -92,6 +92,12 @@ requested type to `args.t`. The verifier resolves both before checking alignment
 See the [reference](docs/reference.md#checking-a-property) for dynamic dispatch
 and overloaded tags.
 
+### Migrating from 0.12.10
+
+Call `Alias::check_copy(is_copy)` or `Alias::check_read(is_copy, effect)` with
+plain values. The verifier handles delegated hazards and decides when to
+collect read evidence. For a `Copy` pointee, use `ReadEffect::Unknown`.
+
 ### Migrating from 0.12.9
 
 Replace `ReferenceView` and `BorrowFacts` with direct arguments to

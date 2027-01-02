@@ -1,21 +1,16 @@
 use safety_tags::spec::{Access, Alias, AliasResult, BorrowRelation, ReadEffect, TransferEffect};
 
 #[test]
-fn copies_require_an_accepted_hazard_or_copy_type() {
+fn copying_a_non_copy_value_needs_more_evidence() {
     use AliasResult::{NoConflict, Unknown};
-    assert_eq!(Alias::check_copy(true, || unreachable!()), NoConflict);
-    assert_eq!(Alias::check_copy(false, || true), NoConflict);
-    assert_eq!(Alias::check_copy(false, || false), Unknown);
+    assert_eq!(Alias::check_copy(true), NoConflict);
+    assert_eq!(Alias::check_copy(false), Unknown);
 }
 
 #[test]
-fn reads_skip_unnecessary_queries() {
+fn reading_a_copy_value_needs_no_effect_evidence() {
     assert_eq!(
-        Alias::check_read(true, || unreachable!(), || unreachable!()),
-        AliasResult::NoConflict
-    );
-    assert_eq!(
-        Alias::check_read(false, || true, || unreachable!()),
+        Alias::check_read(true, ReadEffect::Unknown),
         AliasResult::NoConflict
     );
 }
@@ -23,7 +18,7 @@ fn reads_skip_unnecessary_queries() {
 #[test]
 fn a_read_requires_evidence_about_the_source_and_result() {
     use AliasResult::{Conflict, NoConflict, Unknown};
-    let check = |effect| Alias::check_read(false, || false, || effect);
+    let check = |effect| Alias::check_read(false, effect);
     assert_eq!(check(ReadEffect::Local), NoConflict);
     assert_eq!(check(ReadEffect::SourceAbandoned), NoConflict);
     assert_eq!(check(ReadEffect::Returned), Conflict);

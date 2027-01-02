@@ -848,10 +848,11 @@ evidence only for the same forward byte range.
   The verifier must also check for conflicting accesses while the new reference
   is live. If it cannot identify the operation or establish that the required
   checks are complete, report `Unknown` unless a conflict is already known.
-  For a read, call `Alias::check_read` with a lazy `ReadEffect` query.
-  For a memory copy, call `Alias::check_copy`. Both accept a declared
-  source hazard or a `Copy` pointee. Otherwise a read consults its effect
-  and a copy yields `Unknown`.
+  For a read, call `Alias::check_read(is_copy, effect)`. When the pointee
+  implements `Copy`, pass `ReadEffect::Unknown` to skip tracing the result.
+  For a memory copy, call `Alias::check_copy(is_copy)`. Without proof of
+  `Copy`, this check returns `Unknown`. The verifier handles any delegation
+  of the source hazard to the caller before invoking either check.
   For ownership reconstruction, pass a `TransferEffect` to
   `Alias::check_ownership_transfer`. A pre-existing view, later raw access
   or passing the old pointer to another call yields `Conflict`. Use

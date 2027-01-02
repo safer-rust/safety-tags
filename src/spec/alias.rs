@@ -85,16 +85,13 @@ impl Alias {
     // Ownership duplication and transfer
 
     /// Checked when a read such as `ptr::read` produces a value.
-    /// Queries the source and result only if duplication needs justification.
-    pub fn check_read(
-        hazard_accepted: bool,
-        is_copy: impl FnOnce() -> bool,
-        effect: impl FnOnce() -> ReadEffect,
-    ) -> AliasResult {
-        if hazard_accepted || is_copy() {
+    /// A `Copy` pointee needs no further evidence. For other types, describe
+    /// what happened to the source and result, or pass [`ReadEffect::Unknown`].
+    pub fn check_read(is_copy: bool, effect: ReadEffect) -> AliasResult {
+        if is_copy {
             return AliasResult::NoConflict;
         }
-        match effect() {
+        match effect {
             ReadEffect::Local | ReadEffect::SourceAbandoned => AliasResult::NoConflict,
             ReadEffect::Returned | ReadEffect::BothDropped => AliasResult::Conflict,
             ReadEffect::Unknown => AliasResult::Unknown,
@@ -102,9 +99,9 @@ impl Alias {
     }
 
     /// Checked when an operation such as `ptr::copy` duplicates memory.
-    /// Without an accepted source hazard or a `Copy` pointee, the result is unknown.
-    pub fn check_copy(hazard_accepted: bool, is_copy: impl FnOnce() -> bool) -> AliasResult {
-        if hazard_accepted || is_copy() {
+    /// A byte copy of a non-`Copy` value alone cannot establish a conflict.
+    pub fn check_copy(is_copy: bool) -> AliasResult {
+        if is_copy {
             AliasResult::NoConflict
         } else {
             AliasResult::Unknown
