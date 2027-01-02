@@ -833,11 +833,11 @@ evidence only for the same forward byte range.
   and explore later accesses on each continuation. Call `Alias::check(state, events)`.
   Begin the sequence with `AccessEvent::Borrow(Access::Shared)` for `&T`,
   `AccessEvent::Borrow(Access::Exclusive)` for `&mut T` or ownership
-  reconstruction, or `AccessEvent::Drop` for a manual drop. Only later
-  accesses carry guards and overlap predicates. An empty sequence or a
+  reconstruction, or `AccessEvent::Drop` for a manual drop. Each later event
+  carries one condition. An empty sequence or a
   misplaced checkpoint leaves the check unresolved.
 
-  For example, creating `&mut *p` while an overlapping shared `&u32` remains
+  For example, creating a mutable byte slice while an overlapping shared slice remains
   live already conflicts, even without any later access.
 
   ```rust
@@ -848,7 +848,7 @@ evidence only for the same forward byte range.
       other_aliases: vec![LiveAlias {
           access: Access::Shared,
           guard: true,
-          overlaps: Some(true),
+          memory_overlap: Some(Alias::ranges_overlap(0, 4, 2, 4)),
       }],
   };
   let events = [AccessEvent::Borrow(Access::Exclusive)];
@@ -863,9 +863,11 @@ evidence only for the same forward byte range.
 
   Each `LiveAlias` records an existing access. Set `guard` to the condition
   under which the ordinary compatibility rules apply. For an unconditional
-  access use `true`. Set `overlaps` to the byte overlap predicate, or `None`
-  when the bounds are missing. Two shared accesses are compatible. For
-  other pairs, an active guard and overlapping bytes imply a conflict.
+  access use `true`. Set `memory_overlap` to the byte overlap predicate.
+  In the example, `[0, 4)` and `[2, 6)` share two bytes. The helper takes
+  a start and a byte length for each range. For symbolic ranges, negate
+  `NonOverlap::check_regions`. Use `None` when bounds are missing.
+  Two shared accesses are compatible. For other pairs, an active guard and overlapping bytes imply a conflict.
 
   The host excludes accesses permitted by its memory model. For a known
   exception predicate, use `is_live && !exception` as the guard. If the host
@@ -873,9 +875,13 @@ evidence only for the same forward byte range.
   separately and combines them with `unknown` before solving. A confirmed
   conflict still takes priority.
 
-  Append `AccessEvent::Access { kind, guard, overlaps }` for each independent
-  access while the view is live. Exclude accesses authorized by the view.
-  Shared views allow independent reads and privately retained aliases.
+  Append `Read`, `Write`, `Reinitialize`, `Invalidate` or `Escape` for
+  independent operations. Pass the condition under which the operation
+  affects the target while the view is live. For example, use
+  `AccessEvent::Write(guard & overlaps)` for a conditional write or
+  `AccessEvent::Read(true)` for an unconditional read of the same bytes.
+  Exclude accesses authorized by the view. Shared views allow independent
+  reads and privately retained aliases.
 
   All three checks return `AliasConstraints`. Checks combine guards and
   overlaps with the host type's boolean operators. Each `AliasCondition`
@@ -889,7 +895,7 @@ evidence only for the same forward byte range.
   the result unresolved.
   For `ManuallyDrop::drop`, follow `AccessEvent::Drop` with one ordered path.
   A read or another drop before full replacement conflicts. Use
-  `AccessKind::Reinitialize` only for whole-value replacement. A partial
+  `AccessEvent::Reinitialize` only for whole-value replacement. A partial
   write does not restore the value. A later drop starts a new check.
   For a read, call `Alias::check_read(is_copy, paths)`.
   For a memory copy, call `Alias::check_copy(is_copy, count, paths)`.

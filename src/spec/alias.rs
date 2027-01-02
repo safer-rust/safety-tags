@@ -35,8 +35,10 @@ pub struct LiveAlias<B> {
     pub access: Access,
     /// Condition under which this alias participates in the check.
     pub guard: B,
-    /// Whether this alias overlaps the bytes requested by the new borrow.
-    pub overlaps: Option<B>,
+    /// Whether this alias and the new borrow share any bytes.
+    /// Use [`Alias::ranges_overlap`] for concrete byte ranges and `None`
+    /// when the bounds are unknown.
+    pub memory_overlap: Option<B>,
 }
 
 /// A literal or a single host predicate. Only literals need conversion.
@@ -86,32 +88,22 @@ pub struct AliasConstraints<B> {
     pub unknown: AliasCondition<B>,
 }
 
-/// An operation affecting a borrowed or manually dropped value.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum AccessKind {
-    Read,
-    Write,
-    /// Replace the entire dropped value without reading its old contents.
-    Reinitialize,
-    /// An operation that may invalidate the backing storage.
-    Invalidate,
-    /// The original pointer escapes to a call with unrestricted access.
-    Escape,
-}
-
-/// Start a trace with one borrow or manual drop, followed by accesses.
+/// Start with one borrow or manual drop. Each later event carries the
+/// condition under which it affects the same bytes or backing storage.
+/// Use `true` for an unconditional access to the target.
 #[derive(Clone, Debug)]
 pub enum AccessEvent<B> {
     /// Use exclusive access for ownership reconstruction.
     Borrow(Access),
     Drop,
-    Access {
-        kind: AccessKind,
-        /// Path and liveness condition for this access.
-        guard: B,
-        /// The access affects the same bytes or backing storage.
-        overlaps: B,
-    },
+    Read(B),
+    Write(B),
+    /// Replace the entire dropped value without reading its old contents.
+    Reinitialize(B),
+    /// An operation that may invalidate the backing storage.
+    Invalidate(B),
+    /// The original pointer escapes to a call with unrestricted access.
+    Escape(B),
 }
 
 /// Observations about the original storage and the value produced by one read.
@@ -126,6 +118,13 @@ pub enum ReadEvent {
 }
 
 impl Alias {
+    /// Whether two byte ranges in the same address space share any bytes.
+    /// Each start is followed by its length in bytes. Empty or adjacent
+    /// ranges are disjoint. For symbolic bounds, negate [`super::NonOverlap::check_regions`].
+    pub fn ranges_overlap(left: u64, left_bytes: u64, right: u64, right_bytes: u64) -> bool {
+        !super::NonOverlap::check_bytes(left, left_bytes, right, right_bytes)
+    }
+
     /// Check one borrow or manual drop against the state at the checkpoint
     /// and later accesses. A borrow excludes accesses authorized by the
     /// new view itself. After a drop, supply one path in execution order.
@@ -161,7 +160,7 @@ impl Alias {
                 if access == Access::Shared && alias.access == Access::Shared {
                     continue;
                 }
-                match alias.overlaps {
+                match alias.memory_overlap {
                     Some(overlap) => conflict = conflict.or(Predicate(alias.guard & overlap)),
                     None => unknown = unknown.or(Predicate(alias.guard)),
                 }
@@ -170,23 +169,26 @@ impl Alias {
 
         let mut dropped = Constant(true);
         for event in events {
-            let AccessEvent::Access {
-                kind,
-                guard,
-                overlaps,
-            } = event
-            else {
-                unknown = Constant(true);
-                break;
-            };
-            match current {
-                Some(Access::Shared) if kind == AccessKind::Read => continue,
-                Some(_) => conflict = conflict.or(Predicate(guard & overlaps)),
-                None if kind == AccessKind::Reinitialize => {
-                    dropped = dropped.and(!(guard & overlaps))
+            use AccessEvent::*;
+            let active = match event {
+                Borrow(_) | Drop => {
+                    unknown = Constant(true);
+                    break;
                 }
-                None => conflict = conflict.or(dropped.clone().and(guard & overlaps)),
-            }
+                Read(_) if current == Some(Access::Shared) => continue,
+                Reinitialize(when) if current.is_none() => {
+                    dropped = dropped.and(!when);
+                    continue;
+                }
+                Read(when) | Write(when) | Reinitialize(when) | Invalidate(when) | Escape(when) => {
+                    when
+                }
+            };
+            conflict = conflict.or(if current.is_some() {
+                Predicate(active)
+            } else {
+                dropped.clone().and(active)
+            });
         }
         AliasConstraints { conflict, unknown }
     }

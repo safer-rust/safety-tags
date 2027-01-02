@@ -981,7 +981,7 @@ fn a_read_requires_evidence_about_the_source_and_result() {
 fn borrow(
     current: spec::Access,
     access: spec::Access,
-    overlaps: Option<bool>,
+    memory_overlap: Option<bool>,
     guard: bool,
 ) -> (bool, bool) {
     let state = spec::AliasState {
@@ -989,7 +989,7 @@ fn borrow(
         other_aliases: vec![spec::LiveAlias {
             access,
             guard,
-            overlaps,
+            memory_overlap,
         }],
     };
     outcome(spec::Alias::check(
@@ -1007,9 +1007,10 @@ fn shared_views_need_no_overlap_evidence() {
 #[test]
 fn disjoint_views_do_not_conflict() {
     use spec::Access::{Exclusive, Shared};
+    let memory_overlap = Some(spec::Alias::ranges_overlap(0, 4, 4, 4));
     for view in [Shared, Exclusive] {
         for access in [Shared, Exclusive] {
-            assert_eq!(borrow(view, access, Some(false), true), NO_CONFLICT);
+            assert_eq!(borrow(view, access, memory_overlap, true), NO_CONFLICT);
         }
     }
 }
@@ -1025,25 +1026,25 @@ fn exclusive_access_over_a_shared_view_depends_on_overlap() {
 fn only_active_exclusive_aliases_constrain_a_view() {
     use spec::Access::{Exclusive, Shared};
     for view in [Shared, Exclusive] {
-        for overlaps in [Some(true), None] {
+        for memory_overlap in [Some(true), None] {
             assert_eq!(
-                borrow(view, Exclusive, overlaps, true),
-                if overlaps.is_some() {
+                borrow(view, Exclusive, memory_overlap, true),
+                if memory_overlap.is_some() {
                     CONFLICT
                 } else {
                     UNKNOWN
                 }
             );
-            assert_eq!(borrow(view, Exclusive, overlaps, false), NO_CONFLICT);
+            assert_eq!(borrow(view, Exclusive, memory_overlap, false), NO_CONFLICT);
         }
     }
 }
 
 #[test]
 fn ownership_transfer_excludes_access_through_the_old_pointer() {
-    use spec::{Access, AccessEvent, AccessKind::*, Alias};
+    use spec::{Access, AccessEvent::*, Alias};
     let check = |events: Vec<_>| {
-        let start = AccessEvent::Borrow(Access::Exclusive);
+        let start = Borrow(Access::Exclusive);
         !Alias::check(
             spec::AliasState::default(),
             std::iter::once(start).chain(events),
@@ -1052,16 +1053,8 @@ fn ownership_transfer_excludes_access_through_the_old_pointer() {
         .resolve(std::convert::identity)
     };
     assert!(check(vec![]));
-    for kind in [Read, Write, Escape] {
-        assert!(!check(vec![AccessEvent::Access {
-            kind,
-            guard: true,
-            overlaps: true
-        }]));
+    for event in [Read(true), Write(true), Escape(true)] {
+        assert!(!check(vec![event]));
     }
-    assert!(check(vec![AccessEvent::Access {
-        kind: Read,
-        guard: false,
-        overlaps: true
-    }]));
+    assert!(check(vec![Read(false)]));
 }

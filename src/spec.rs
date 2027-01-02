@@ -48,8 +48,7 @@ mod write_access;
 
 pub use crate::logic::Contains;
 pub use alias::{
-    Access, AccessEvent, AccessKind, AliasCondition, AliasConstraints, AliasState, LiveAlias,
-    ReadEvent,
+    Access, AccessEvent, AliasCondition, AliasConstraints, AliasState, LiveAlias, ReadEvent,
 };
 pub use alive::{AliveLifetimeEvidence, AliveStorageEvidence, StorageEvidence};
 pub use allocated::AllocatedEvidence;
