@@ -4,11 +4,6 @@ use crate::ir::ContractExpr;
 use crate::strings::Utf8Input;
 
 impl ValidString {
-    /// The caller supplies the complete readable byte sequence in iteration order.
-    pub fn check_bytes(bytes: &[u8]) -> bool {
-        std::str::from_utf8(bytes).is_ok()
-    }
-
     /// Checked before decoding a tracked byte range. Trusted UTF-8 applies
     /// only in forward order. An undecided range requires byte validation.
     pub fn check_range(dead: bool, forward: bool, trusted: impl FnOnce() -> bool) -> Option<bool> {
@@ -29,36 +24,12 @@ impl ValidString {
         d.equal(start, base) & d.equal(len, size)
     }
 
-    /// Selects iterator order or an explicit byte count from the contract arguments.
-    pub fn input<A, N>(args: &[A], length: impl FnOnce(&A) -> Option<N>) -> Option<Utf8Input<N>> {
-        match args {
-            [_] => Some(Utf8Input::Iterator),
-            [_, _, n] => Some(Utf8Input::Bytes(length(n)?)),
-            _ => None,
-        }
-    }
-}
-
-impl<'a, T, D, R> super::ValidStringArgs<'a, T, D, R> {
-    /// A missing byte count selects iterator order only for the iterator form.
-    pub fn input<N>(
-        &self,
-        length: impl FnOnce(&ContractExpr<T, D>) -> Option<N>,
-    ) -> Option<Utf8Input<N>> {
-        match self.n {
-            None => Some(Utf8Input::Iterator),
-            Some(n) => Some(Utf8Input::Bytes(length(n)?)),
-        }
-    }
-}
-
-impl ValidString {
     /// Bounded reads require exactly the declared number of bytes.
     pub fn check(input: Utf8Input<usize>, bytes: &[u8]) -> Option<bool> {
         if matches!(input, Utf8Input::Bytes(n) if n != bytes.len()) {
             return None;
         }
-        Some(Self::check_bytes(bytes))
+        Some(std::str::from_utf8(bytes).is_ok())
     }
     pub fn check_symbolic<L: Logic>(
         logic: &L,
@@ -72,5 +43,18 @@ impl ValidString {
             return None;
         }
         logic.utf8_valid(bytes)
+    }
+}
+
+impl<'a, T, D, R> super::ValidStringArgs<'a, T, D, R> {
+    /// A missing byte count selects iterator order only for the iterator form.
+    pub fn input<N>(
+        &self,
+        length: impl FnOnce(&ContractExpr<T, D>) -> Option<N>,
+    ) -> Option<Utf8Input<N>> {
+        match self.n {
+            None => Some(Utf8Input::Iterator),
+            Some(n) => Some(Utf8Input::Bytes(length(n)?)),
+        }
     }
 }

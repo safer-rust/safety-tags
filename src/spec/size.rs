@@ -6,9 +6,14 @@ impl Size {
         actual == expected
     }
 
-    /// Substitute side-effect-free operands into the Rust specification.
-    pub fn bytes_expr(actual: &syn::Expr, expected: &syn::Expr) -> syn::Expr {
-        syn::parse_quote!((#actual) == (#expected))
+    /// Compare the Rust type's size with a byte count.
+    pub const fn check<T>(bytes: usize) -> bool {
+        size_of::<T>() == bytes
+    }
+
+    /// Every field must fit even when the complete layout is symbolic.
+    pub fn check_fields(expected: u64, fields: impl IntoIterator<Item = Option<u64>>) -> bool {
+        fields.into_iter().flatten().all(|n| n <= expected)
     }
 }
 
@@ -27,17 +32,5 @@ pub struct NonZST;
 impl NonZST {
     pub const fn check<T>() -> bool {
         !ZST::check::<T>()
-    }
-}
-
-impl Size {
-    /// Compare the Rust type's size with a byte count.
-    pub const fn check<T>(bytes: usize) -> bool {
-        size_of::<T>() == bytes
-    }
-
-    /// Every field must fit even when the complete layout is symbolic.
-    pub fn check_fields(expected: u64, fields: impl IntoIterator<Item = Option<u64>>) -> bool {
-        fields.into_iter().flatten().all(|n| n <= expected)
     }
 }

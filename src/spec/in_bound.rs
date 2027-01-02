@@ -118,20 +118,6 @@ impl InBound {
         }
     }
 
-    /// Checked when a pointer offset into a known-size region covers an extent.
-    /// The full interval must fit inside [base, base + size].
-    /// The caller resolves the direction and the extent in bytes or elements.
-    pub fn check_within<D: Logic>(
-        d: &D,
-        base: &D::Int,
-        size: &D::Int,
-        pointer: &D::Int,
-        extent: &D::Int,
-        backward: bool,
-    ) -> D::Bool {
-        Self::check_between(d, base, &d.add(base, size), pointer, extent, backward)
-    }
-
     /// Checked when a pointer movement has a resolved allocation base and end.
     /// This constructs the spatial condition without checking allocation lifetime.
     pub fn check_between<D: Logic>(

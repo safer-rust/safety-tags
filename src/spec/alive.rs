@@ -46,25 +46,6 @@ pub struct AliveLifetime {
     pub outlives: Option<bool>,
 }
 
-impl AliveLifetime {
-    /// Query host bounds only for distinct regions with a non-static requirement.
-    pub fn from_regions<R: Eq>(
-        source: Option<R>,
-        required: R,
-        static_region: R,
-        declared: impl FnOnce(R, R) -> bool,
-    ) -> Self {
-        let required_static = required == static_region;
-        let outlives = source.map(|src| {
-            src == required || src == static_region || (!required_static && declared(src, required))
-        });
-        Self {
-            required_static,
-            outlives,
-        }
-    }
-}
-
 impl Alive {
     /// Check storage and every required lifetime. Pass `[]` for storage alone.
     /// A known violation takes priority over missing evidence. An unresolved

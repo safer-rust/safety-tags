@@ -11,17 +11,7 @@ impl ValidNum {
     pub fn all<B: std::ops::BitAnd<Output = B>>(terms: impl IntoIterator<Item = B>) -> Option<B> {
         terms.into_iter().reduce(|a, b| a & b)
     }
-}
 
-/// Resolved operands in declaration order. The comparison operators come from the IR.
-pub struct ComparisonOperands<I> {
-    pub lhs: I,
-    pub rhs: I,
-    /// True when the host supplied a slice range's exclusive end as the left operand.
-    pub exclusive_end: bool,
-}
-
-impl ValidNum {
     /// Require every comparison to resolve, even after an earlier false result.
     pub fn check<I: Ord>(
         terms: impl IntoIterator<Item = Option<(RelOp, ComparisonOperands<I>)>>,
@@ -37,4 +27,12 @@ impl ValidNum {
         let first = results.next()??;
         results.try_fold(first, |all, result| Some(all & result?))
     }
+}
+
+/// Resolved operands in declaration order. The comparison operators come from the IR.
+pub struct ComparisonOperands<I> {
+    pub lhs: I,
+    pub rhs: I,
+    /// True when the host supplied a slice range's exclusive end as the left operand.
+    pub exclusive_end: bool,
 }

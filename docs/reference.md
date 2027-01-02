@@ -202,12 +202,11 @@ group, operands missing from shorter signatures become optional.
 
 ```rust,ignore
 InBound(p: Target): Precond;
-InBound(slice: Target, index: Expr): Precond [index_access];
+InBound(slice: Target, index: Expr): Precond;
 InBound<T = pointee(p)>(p: Target, count: Expr = 1): Precond;
 ```
 
-The two forms targeting `p` share `InBoundArgs::Pointer`. The form with
-`[index_access]` binds the slice and index in `InBoundArgs::Slice`.
+The two forms targeting `p` share `InBoundArgs::Pointer`. The slice form binds the slice and index in `InBoundArgs::Slice`.
 For `NonOverlap`, `indices` selects `Indices` and `left, right` select
 `Pointers`. A single group produces a struct directly, as in `WritableArgs`.
 
@@ -424,8 +423,8 @@ let condition = property.check_using(|| logic.truth(), |request| match request {
 });
 ```
 
-The `[index_access]` lowering recovers the slice and index from a combined
-IR expression. Use a tag's symbolic formula for solver terms. For
+The binder recognizes `InBound(slice, index)` by its operand types and
+recovers both operands from the combined `IndexAccess` expression. Use a tag's symbolic formula for solver terms. For
 concrete evidence, the verifier can lift a known verdict into its logic.
 Keep unresolved evidence as `None`.
 
@@ -563,7 +562,9 @@ Omitting the count means one element. An unresolved count leaves `empty`
 unknown. A zero count satisfies the check even for a dangling pointer.
 
 Pass an empty list for storage alone. Include one `AliveLifetime` for each
-explicit or return lifetime. An unknown source leaves `outlives` unresolved.
+explicit or return lifetime. The verifier sets `required_static` from the
+requested lifetime and resolves `outlives` using its region model.
+An unknown source leaves `outlives` unresolved.
 A definite violation takes priority over missing evidence on another
 requirement. The verifier resolves symbolic facts under its path constraints.
 
@@ -576,8 +577,7 @@ The [index predicates](../src/spec/index_in_bound.rs) define the concrete
 and symbolic comparisons together. For `InBound(slice, i)`, both the caller
 and callee pass a `SliceSelection` to `InBound::check_slice`. It chooses
 `check_index`, `check_range` or `check_prefix` for the selected shape. For
-pointer movement, `InBound::check_within` and `InBound::check_between` use the same
-directional rules. The limit is the exclusive allocation endpoint.
+pointer movement, `InBound::check_between` selects the direction. The limit is the exclusive allocation endpoint.
 
 Use [`Logic`](../src/logic/formula.rs) operations for comparisons and arithmetic.
 Combine `D::Bool` terms with `&` and `|`. Rust control flow can select a
@@ -661,9 +661,9 @@ if the range always fits, `Some(false)` if it always exceeds the bounds, and
 `None` if coverage is unresolved.
 
 The `fields` query supplies a direct projection or the declared field types,
-wrapper identities and byte offsets of a struct. `Typed::check_fields` uses
+wrapper identities and byte offsets of a struct. `Typed::check` uses
 storage initialization for a single `ManuallyDrop<T>` or `UnsafeCell<T>`
-payload. For several elements, `Typed::check_field_range` requires a direct
+payload. For several elements, it requires a direct
 type match at each offset without gaps. Union offsets alone cannot establish
 which field is initialized.
 
@@ -706,7 +706,6 @@ evidence, this rule can prove only a request for zero elements.
   reinterpretation. Equal sizes alone cannot establish type validity.
   Unknown sizes remain unresolved. A mismatch of nonzero sizes can refute a
   tracked access. A wrapper size alone cannot refute an untracked pointer.
-  Use `Typed::check_maybe_uninit` for the payload obligation alone.
 - `NonOverlap::check_distinct_roots` requires two known and different allocation
   roots. Otherwise `NonOverlap::check_regions` and `NonOverlap::check_elements` check
   memory ranges. Empty memory regions are disjoint. For slice indices,

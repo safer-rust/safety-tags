@@ -19,7 +19,7 @@ order_predicates! {
         pub const fn check_interval(base: u64, start: u64, end: u64, limit: u64) -> bool {
             base <= start && start <= end && end <= limit
         }
-        => Allocated::check_interval_with, interval_expr;
+        => Allocated::check_interval_with;
     }
 }
 

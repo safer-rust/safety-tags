@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 use proc_macro2::TokenStream;
 use quote::{format_ident, quote};
 use syn::{
-    Ident, Lit, Result, Token, bracketed, parenthesized,
+    Ident, Lit, Result, Token, parenthesized,
     parse::{Parse, ParseStream},
 };
 
@@ -20,7 +20,6 @@ struct Form {
     signature: String,
     roles: Vec<Ident>,
     params: Vec<Parameter>,
-    lowered: bool,
     infer_pointee: bool,
     tag: Ident,
 }
@@ -123,29 +122,11 @@ impl Parse for Form {
         while input.parse::<Option<Token![|]>>()?.is_some() {
             roles.push(input.parse()?);
         }
-        let lowered = input.peek(syn::token::Bracket);
-        if lowered {
-            let lowering;
-            bracketed!(lowering in input);
-            let name: Ident = lowering.parse()?;
-            if name != "index_access" || !lowering.is_empty() {
-                return Err(lowering.error("expected index_access"));
-            }
-            if !matches!(params.as_slice(), [first, second]
-                if first.role == "Target" && second.role == "Expr")
-            {
-                return Err(syn::Error::new(
-                    name.span(),
-                    "index_access requires (slice: Target, index: Expr)",
-                ));
-            }
-        }
         input.parse::<Token![;]>()?;
         Ok(Self {
             signature,
             roles,
             params,
-            lowered,
             infer_pointee,
             tag: kind,
         })
@@ -286,7 +267,16 @@ pub(super) fn expand(input: TokenStream) -> Result<TokenStream> {
         let mut signatures = Vec::new();
         let mut shapes = Vec::new();
         let mut names = Vec::new();
-        let mut lowerings = Vec::new();
+        // Only the slice overload packs its operands into one IndexAccess node.
+        let index_access = forms.iter().position(|form| {
+            kind == "InBound"
+                && matches!(form.params.as_slice(), [target, index]
+                if target.role == "Target" && index.role == "Expr")
+        });
+        let index_access_form = match index_access {
+            Some(i) => quote!(Some(#i)),
+            None => quote!(None),
+        };
         for form in &forms {
             let signature = &form.signature;
             signatures.push(quote!(#[doc = concat!("\n\n`", #signature, "` → ", #check)]));
@@ -320,11 +310,6 @@ pub(super) fn expand(input: TokenStream) -> Result<TokenStream> {
             let params = form.params.iter().map(|p| p.name.to_string());
             names.push(quote!(&[#(#params),*]));
             shapes.push(quote!(&#shape));
-            lowerings.push(if form.lowered {
-                quote!(Some(signature::FormLowering::IndexAccess))
-            } else {
-                quote!(None)
-            });
         }
         kinds.push(quote!(#(#docs)* #(#signatures)* #[doc = concat!("\n\nRoles: `", #role_names, "`")] #kind,));
         markers.push(quote!(#(#docs)* #(#signatures)* pub struct #kind;));
@@ -332,7 +317,7 @@ pub(super) fn expand(input: TokenStream) -> Result<TokenStream> {
         specs.push(quote!(PropertySpec {
             tag: stringify!(#kind), kind: PropertyKind::#kind,
             forms: &[#(#shapes),*], parameter_names: &[#(#names),*],
-            lowerings: &[#(#lowerings),*], contract_kind: #role,
+            index_access_form: #index_access_form, contract_kind: #role,
         }));
 
         if forms.iter().any(|form| form.infer_pointee) {
@@ -348,7 +333,7 @@ pub(super) fn expand(input: TokenStream) -> Result<TokenStream> {
                 .map(|p| &p.name)
                 .collect::<Vec<_>>();
             groups
-                .entry((form.lowered, targets))
+                .entry((index_access == Some(index), targets))
                 .or_default()
                 .push((index, form));
         }

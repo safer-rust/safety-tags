@@ -20,11 +20,6 @@ pub enum ArgKind {
     Bool(&'static str),
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum FormLowering {
-    IndexAccess,
-}
-
 /// Accept a boolean literal or a named flag matching the declared parameter.
 pub fn bool_arg(name: &str, expr: &syn::Expr) -> Option<bool> {
     let value = match expr {
@@ -67,7 +62,7 @@ pub struct PropertySpec {
     /// Source names for each argument in the corresponding form.
     pub parameter_names: &'static [&'static [&'static str]],
     /// IR encoding used by a form that combines source operands.
-    pub lowerings: &'static [Option<FormLowering>],
+    pub(crate) index_access_form: Option<usize>,
     /// Default contract kind for all overloads.
     pub contract_kind: ContractKind,
 }
@@ -113,7 +108,7 @@ impl PropertySpec {
             return None;
         }
         let accepts_form = |index: usize, form: &&'static [ArgKind]| {
-            if self.lowerings[index] == Some(FormLowering::IndexAccess) {
+            if self.index_access_form == Some(index) {
                 return matches!(atom.args.as_slice(), [arg]
                     if matches!(arg.expr(), Some(ContractExpr::IndexAccess { .. })));
             }
@@ -264,7 +259,7 @@ impl<'a, T, D, R> NamedPropertyArgs<'a, T, D, R> {
     }
 
     pub fn get(&self, name: &str) -> Option<&'a PropertyArg<T, D, R>> {
-        if self.spec.lowerings[self.form_index].is_some() {
+        if self.spec.index_access_form == Some(self.form_index) {
             return None;
         }
         let form = self.spec.forms[self.form_index];
@@ -283,7 +278,7 @@ impl<'a, T, D, R> NamedPropertyArgs<'a, T, D, R> {
     }
 
     pub fn expr(&self, name: &str) -> Option<&'a ContractExpr<T, D>> {
-        if self.spec.lowerings[self.form_index] == Some(FormLowering::IndexAccess) {
+        if self.spec.index_access_form == Some(self.form_index) {
             let [arg] = self.args else { return None };
             let ContractExpr::IndexAccess { slice, index } = arg.expr()? else {
                 return None;

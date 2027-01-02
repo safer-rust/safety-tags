@@ -2,20 +2,14 @@ use super::{IndicesDisjoint, NonOverlap};
 use crate::formula::Logic;
 
 /// Normalized unsigned index range. An absent end extends to the slice end.
-pub struct IndexRange<I> {
-    pub start: I,
-    pub end: Option<I>,
-}
-
-impl<I> IndexRange<I> {
-    pub(crate) fn endpoints(&self) -> (&I, Option<&I>) {
-        (&self.start, self.end.as_ref())
-    }
+pub struct IndexRange {
+    pub start: usize,
+    pub end: Option<usize>,
 }
 
 impl IndicesDisjoint {
     /// Check normalized indices. An absent upper bound extends to the slice end.
-    pub fn check(left: &IndexRange<usize>, right: &IndexRange<usize>) -> bool {
+    pub fn check(left: &IndexRange, right: &IndexRange) -> bool {
         match (left.end, right.end) {
             (Some(b), Some(e)) => !NonOverlap::indices_overlap(left.start, b, right.start, e),
             (Some(b), None) => b <= right.start,

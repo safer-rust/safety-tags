@@ -9,9 +9,7 @@ impl Unreachable {
     {
         !d.truth()
     }
-}
 
-impl super::Unreachable {
     pub const fn check() -> bool {
         false
     }

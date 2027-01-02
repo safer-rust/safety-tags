@@ -3,25 +3,15 @@ use super::{IndexRange, IndicesDisjoint, NonOverlap};
 use crate::formula::{Logic, byte_len};
 
 /// Resolved indices, byte ranges or two arrays with a common element count.
-pub enum NonOverlapEvidence<I = usize, A = u64> {
-    Indices(Vec<IndexRange<I>>),
-    References(Vec<(A, A)>),
+pub enum NonOverlapEvidence {
+    Indices(Vec<IndexRange>),
+    References(Vec<(u64, u64)>),
     Arrays {
-        left: A,
-        right: A,
-        element_size: A,
-        count: A,
+        left: u64,
+        right: u64,
+        element_size: u64,
+        count: u64,
     },
-}
-
-fn pairwise<L: Logic, A>(logic: &L, values: &[A], check: impl Fn(&A, &A) -> L::Bool) -> L::Bool {
-    let mut all = logic.truth();
-    for (i, left) in values.iter().enumerate() {
-        for right in &values[i + 1..] {
-            all = all & check(left, right);
-        }
-    }
-    all
 }
 
 order_predicates! {
@@ -31,14 +21,14 @@ order_predicates! {
         pub const fn check_intervals(a: u128, a_end: u128, b: u128, b_end: u128) -> bool {
             a_end <= a || b_end <= b || a_end <= b || b_end <= a
         }
-        => NonOverlap::check_intervals_with, intervals_expr;
+        => NonOverlap::check_intervals_with;
 
         /// Slice indices use strict endpoint comparisons, even for an empty
         /// range strictly inside another range. Both ends must be known.
         pub const fn indices_overlap(a: usize, a_end: usize, b: usize, b_end: usize) -> bool {
             a < b_end && b < a_end
         }
-        => NonOverlap::indices_overlap_with, indices_overlap_expr;
+        => NonOverlap::indices_overlap_with;
     }
 }
 
@@ -107,32 +97,6 @@ impl NonOverlap {
             (Some(b), None) => d.less(right.0, b),
             (None, Some(e)) => d.less(left.0, e),
             (None, None) => d.truth(),
-        }
-    }
-}
-
-impl NonOverlap {
-    /// Checked when the host resolves all members or both pointer extents.
-    pub fn check_symbolic<L: Logic>(
-        logic: &L,
-        evidence: NonOverlapEvidence<L::Int, L::Int>,
-    ) -> L::Bool
-    where
-        L::Bool: std::ops::Not<Output = L::Bool>,
-    {
-        match evidence {
-            NonOverlapEvidence::Arrays {
-                left,
-                right,
-                element_size,
-                count,
-            } => Self::check_elements(logic, &left, &right, &element_size, &count),
-            NonOverlapEvidence::Indices(values) => pairwise(logic, &values, |a, b| {
-                IndicesDisjoint::check_ranges(logic, a.endpoints(), b.endpoints())
-            }),
-            NonOverlapEvidence::References(values) => pairwise(logic, &values, |a, b| {
-                NonOverlap::check_regions(logic, &a.0, &a.1, &b.0, &b.1)
-            }),
         }
     }
 

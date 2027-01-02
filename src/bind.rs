@@ -193,7 +193,7 @@ pub fn primitive<T: Copy, D: Copy, R: Copy>(
             return Ok(Property::conjunction(terms));
         };
         vec![PropertyArg::Predicates(predicates)]
-    } else if spec.lowerings[form_index] == Some(spec::FormLowering::IndexAccess) {
+    } else if spec.index_access_form == Some(form_index) {
         let [slice, index] = exprs else {
             return Err(spec::FormError::NoMatch);
         };

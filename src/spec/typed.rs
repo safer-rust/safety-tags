@@ -164,7 +164,7 @@ impl Typed {
     /// Checked when the stored aggregate may contain the requested value.
     /// A wrapper can expose one payload using its backing storage's initialization.
     /// A range requires a direct type match at every element offset.
-    pub fn check_fields<T: Copy + Eq>(evidence: &TypedEvidence<'_, T>, stored: T) -> Option<bool> {
+    fn check_fields<T: Copy + Eq>(evidence: &TypedEvidence<'_, T>, stored: T) -> Option<bool> {
         match evidence.count {
             ElementCount::Zero | ElementCount::Unknown => None,
             ElementCount::One => match (evidence.fields)(stored)? {
@@ -216,7 +216,7 @@ impl Typed {
 
     /// Checked when several initialized fields could cover the requested range.
     /// Field order may differ from declaration order. A gap leaves the range unproved.
-    pub fn check_field_range(start: u64, bytes: u64, width: u64, mut offsets: Vec<u64>) -> bool {
+    fn check_field_range(start: u64, bytes: u64, width: u64, mut offsets: Vec<u64>) -> bool {
         let Some(end) = start.checked_add(bytes) else {
             return false;
         };
@@ -239,7 +239,7 @@ impl Typed {
     /// Checked when accessing the payload of `MaybeUninit<T>`.
     /// Reject a read of an unwritten payload. A raw write can establish
     /// the payload type. Other accesses need separate type evidence.
-    pub fn check_maybe_uninit<T: Eq>(
+    fn check_maybe_uninit<T: Eq>(
         expected: T,
         payload: Option<T>,
         written: Option<T>,
@@ -259,7 +259,7 @@ impl Typed {
     /// Direct evidence for `Typed(p, T)`. A sequence view checks its element
     /// type. A recorded write applies only at the initialized object's base.
     /// A mismatch leaves field projections and conversions to [`Self::check`].
-    pub fn check_direct<T: Eq>(
+    fn check_direct<T: Eq>(
         stored: T,
         expected: T,
         sequence_element: Option<T>,
@@ -272,11 +272,7 @@ impl Typed {
 
     /// A write to the object base is evidence only for the initialized object
     /// itself. An unknown offset cannot establish a match.
-    pub fn written_at_base<T>(
-        initialized: bool,
-        offset: Option<u64>,
-        written: Option<T>,
-    ) -> Option<T> {
+    fn written_at_base<T>(initialized: bool, offset: Option<u64>, written: Option<T>) -> Option<T> {
         if initialized && offset == Some(0) {
             written
         } else {

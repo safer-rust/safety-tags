@@ -59,11 +59,11 @@ pub use non_overlap::NonOverlapEvidence;
 use safety_tags_macros::define_properties;
 pub(crate) use signature::DefaultArg;
 pub use signature::{
-    ArgKind, ContractKind, FormError, FormLowering, LifetimeArg, NamedPropertyArgs, PropertySpec,
-    bool_arg, find_spec, tag_name_for_kind,
+    ArgKind, ContractKind, FormError, LifetimeArg, NamedPropertyArgs, PropertySpec, bool_arg,
+    find_spec, tag_name_for_kind,
 };
 pub use size::{NonZST, ZST};
-pub use slice_offset::{SliceOffsetEvidence, SliceResult, SliceShape};
+pub use slice_offset::{SliceResult, SliceShape};
 pub use typed::{
     ElementCount, FieldWrapper, PayloadAccess, StoredType, StructField, StructFields, TypedEvidence,
 };
@@ -96,10 +96,10 @@ define_properties! {
     /// The type structurally excludes the named types. More than one exclusion is allowed.
     ContainNoType<T>(excluded: Ident, ...): Precond;
 
-    /// A [pointer movement](InBound::check_within) stays within its allocation,
+    /// A [pointer movement](InBound::check_between) stays within its allocation,
     /// or a slice [index](InBound::check_index) or [range](InBound::check_range) fits.
     InBound(p: Target): Precond;
-    InBound(slice: Target, index: Expr): Precond [index_access];
+    InBound(slice: Target, index: Expr): Precond;
     InBound<T = pointee(p)>(p: Target, count: Expr = 1): Precond;
 
     /// The index selects a valid element or range for a slice of this length.

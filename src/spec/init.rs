@@ -10,7 +10,7 @@ order_predicates! {
         pub const fn check_prefix_bounds(len: u64, count: u64, initialized: u64) -> bool {
             count <= len && count <= initialized
         }
-        => Init::check_prefix_bounds_with, prefix_bounds_expr;
+        => Init::check_prefix_bounds_with;
     }
 }
 
@@ -103,6 +103,12 @@ impl Init {
     pub fn check_whole(initialized: bool, maybe_uninit: bool, needs_fields: bool) -> bool {
         initialized && !maybe_uninit && !needs_fields
     }
+
+    /// Check storage and prefix coverage in elements of the requested type.
+    pub fn check(prefix: &Initialized, count: u64) -> bool {
+        Self::check_storage(prefix.live, || prefix.maybe_uninit)
+            && Self::check_elements(prefix.initialized, prefix.offset, count)
+    }
 }
 
 /// A prefix of initialized elements with established type validity.
@@ -129,13 +135,5 @@ impl<I, B> InitEvidence<I, B> {
         Some(storage.and(logic, || {
             Init::check_prefix(logic, &self.initialized, &self.offset, &self.count)
         }))
-    }
-}
-
-impl Init {
-    /// Check storage and prefix coverage in elements of the requested type.
-    pub fn check(prefix: &Initialized, count: u64) -> bool {
-        Self::check_storage(prefix.live, || prefix.maybe_uninit)
-            && Self::check_elements(prefix.initialized, prefix.offset, count)
     }
 }

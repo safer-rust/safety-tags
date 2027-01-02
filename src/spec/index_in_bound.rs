@@ -8,19 +8,19 @@ order_predicates! {
         pub const fn check_index(index: usize, len: usize) -> bool {
             index < len
         }
-        => InBound::check_index, index_expr;
+        => InBound::check_index;
 
         /// Select a half-open range that may be empty.
         pub const fn check_half_open(start: usize, end: usize, len: usize) -> bool {
             start <= end && end <= len
         }
-        => InBound::check_range, half_open_expr;
+        => InBound::check_range;
 
         /// A normalized inclusive selection must advance past its start.
         pub const fn check_nonempty_range(start: usize, end: usize, len: usize) -> bool {
             start < end && end <= len
         }
-        => InBound::check_nonempty_range, nonempty_range_expr;
+        => InBound::check_nonempty_range;
     }
 }
 

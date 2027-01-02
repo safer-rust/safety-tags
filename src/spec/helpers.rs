@@ -47,8 +47,7 @@ impl<B> EvidenceBool<B> {
     }
 }
 
-/// Emit a concrete Rust predicate, its solver equivalent, and a Rust expression
-/// for tools that require the comparison in their own specification language.
+/// Emit a concrete Rust predicate and its solver equivalent.
 /// Only total comparisons are supported, so both sides can be evaluated eagerly.
 macro_rules! order_predicates {
     (impl $concrete:ident { $(
@@ -56,7 +55,7 @@ macro_rules! order_predicates {
         pub const fn $name:ident($($arg:ident: $ty:ty),+) -> bool {
             $($($left:ident $op:tt $right:ident)&&+)||+
         }
-        => $owner:ident::$symbolic:ident, $expr:ident;
+        => $owner:ident::$symbolic:ident;
     )+ }) => { $(
         impl $concrete {
             $(#[$doc])*
@@ -64,10 +63,6 @@ macro_rules! order_predicates {
                 $($($left $op $right)&&+)||+
             }
 
-            /// Substitute side-effect-free operands into the Rust specification.
-            pub fn $expr($($arg: &syn::Expr),+) -> syn::Expr {
-                syn::parse_quote!($($( (#$left) $op (#$right) )&&+)||+)
-            }
         }
 
         impl $owner {

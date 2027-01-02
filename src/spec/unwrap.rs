@@ -6,6 +6,6 @@ order_predicates! {
         pub const fn check(actual: i128, expected: i128) -> bool {
             actual == expected
         }
-        => Unwrap::matches, matches_expr;
+        => Unwrap::matches;
     }
 }

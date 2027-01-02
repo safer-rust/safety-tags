@@ -4,11 +4,6 @@ use crate::ir::ContractExpr;
 use crate::strings::{CStrInput, CStrMode};
 
 impl ValidCString {
-    /// Check the entire resolved byte sequence in the declared NUL mode.
-    pub fn check_bytes(mode: CStrMode, bytes: &[u8]) -> bool {
-        mode.valid(bytes)
-    }
-
     /// Checked before scanning a tracked byte range. A dead allocation fails.
     /// Use the first decisive contract in recording order. If no contract
     /// applies, the caller can continue with byte evidence.
@@ -118,28 +113,13 @@ impl ValidCString {
             }
         }
     }
-}
 
-impl<'a, T, D, R> super::ValidCStringArgs<'a, T, D, R> {
-    /// An explicit length must resolve before selecting a bounded check.
-    pub fn input<N>(
-        &self,
-        length: impl FnOnce(&ContractExpr<T, D>) -> Option<N>,
-    ) -> Option<CStrInput<N>> {
-        match self.n {
-            None => Some(CStrInput::Prefix),
-            Some(n) => Some(ValidCString::bounded(length(n)?, self.with_nul?)),
-        }
-    }
-}
-
-impl ValidCString {
     /// Bounded reads require exactly the declared number of bytes.
     pub fn check(input: CStrInput<usize>, bytes: &[u8]) -> Option<bool> {
         if input.length().is_some_and(|&n| n != bytes.len()) {
             return None;
         }
-        Some(Self::check_bytes(input.mode(), bytes))
+        Some(input.mode().valid(bytes))
     }
     pub fn check_symbolic<L: Logic>(
         logic: &L,
@@ -156,5 +136,18 @@ impl ValidCString {
             bytes.iter().map(|b| logic.equal(b, &logic.zero())),
             !logic.truth(),
         ))
+    }
+}
+
+impl<'a, T, D, R> super::ValidCStringArgs<'a, T, D, R> {
+    /// An explicit length must resolve before selecting a bounded check.
+    pub fn input<N>(
+        &self,
+        length: impl FnOnce(&ContractExpr<T, D>) -> Option<N>,
+    ) -> Option<CStrInput<N>> {
+        match self.n {
+            None => Some(CStrInput::Prefix),
+            Some(n) => Some(ValidCString::bounded(length(n)?, self.with_nul?)),
+        }
     }
 }

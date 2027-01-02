@@ -1,17 +1,23 @@
 use safety_tags::ownership::*;
 use safety_tags::spec::{Alive, AliveLifetime, AliveState, AliveStorage, Owning, PtrFrom};
 
+fn lifetime(outlives: Option<bool>) -> AliveLifetime {
+    AliveLifetime {
+        required_static: false,
+        outlives,
+    }
+}
+
 #[test]
-fn lifetime_bounds_are_queried_only_for_distinct_nonstatic_regions() {
-    let unused: fn(&str, &str) -> bool = |_, _| unreachable!();
-    let covers = |src, req, bounds: fn(&str, &str) -> bool| {
-        AliveLifetime::from_regions(Some(src), req, "static", bounds).outlives
+fn lifetime_failure_takes_priority_over_missing_evidence() {
+    let state = AliveState {
+        storage: AliveStorage::Live,
+        ..Default::default()
     };
-    assert_eq!(covers("a", "a", unused), Some(true));
-    assert_eq!(covers("static", "a", unused), Some(true));
-    assert_eq!(covers("a", "static", unused), Some(false));
-    assert_eq!(covers("a", "b", |_, _| true), Some(true));
-    assert_eq!(covers("b", "a", |_, _| false), Some(false));
+    let unknown = lifetime(None);
+    let failed = lifetime(Some(false));
+    assert_eq!(Alive::check(state, [unknown, failed]), Some(false));
+    assert_eq!(Alive::check(state, [failed, unknown]), Some(false));
 }
 
 #[test]
@@ -39,18 +45,10 @@ fn explicit_lifetime_needs_source_evidence() {
         storage: AliveStorage::Live,
         ..Default::default()
     };
-    let covers = |src, req| {
-        Alive::check(
-            state,
-            [AliveLifetime::from_regions(src, req, "static", |_, _| {
-                false
-            })],
-        )
-    };
     assert_eq!(Alive::check(state, []), Some(true));
-    assert_eq!(covers(None, "a"), None);
-    assert_eq!(covers(Some("a"), "static"), Some(false));
-    assert_eq!(covers(Some("static"), "a"), Some(true));
+    assert_eq!(Alive::check(state, [lifetime(None)]), None);
+    assert_eq!(Alive::check(state, [lifetime(Some(false))]), Some(false));
+    assert_eq!(Alive::check(state, [lifetime(Some(true))]), Some(true));
 }
 
 #[test]
@@ -213,19 +211,11 @@ fn returned_reference_requires_source_evidence_for_a_required_region() {
         storage: AliveStorage::Live,
         ..Default::default()
     };
-    let returned = |src, req| AliveLifetime::from_regions(src, req, u8::MAX, |src, req| src >= req);
-    assert_eq!(Alive::check(state, []), Some(true));
-    assert_eq!(Alive::check(state, [returned(None, 1)]), None);
-    for (source, required, expected) in [(1, 2, false), (2, 1, true)] {
+    let declared = lifetime(Some(true));
+    for outlives in [None, Some(false), Some(true)] {
         assert_eq!(
-            Alive::check(
-                state,
-                [
-                    returned(Some(source), source),
-                    returned(Some(source), required)
-                ]
-            ),
-            Some(expected)
+            Alive::check(state, [declared, lifetime(outlives)]),
+            outlives
         );
     }
 }

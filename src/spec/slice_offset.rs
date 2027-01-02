@@ -9,15 +9,6 @@ pub enum SliceShape<I> {
 
 pub type SliceResult<'a, I> = SliceShape<&'a I>;
 
-/// Resolve only when the result and slice share an allocation.
-pub struct SliceOffsetEvidence<I, N = I> {
-    pub result_addr: I,
-    pub slice_addr: I,
-    pub start: I,
-    pub stride: I,
-    pub shape: SliceShape<N>,
-}
-
 impl SliceOffset {
     /// Compare resolved addresses in the same allocation. A slice result
     /// must also carry the expected length. Bounds are checked separately.
@@ -54,29 +45,5 @@ impl SliceOffset {
             SliceResult::Thin => address_matches,
             SliceResult::Slice { actual, expected } => address_matches & d.equal(actual, expected),
         }
-    }
-}
-
-impl super::SliceOffset {
-    /// Checked when the index is normalized and the result shape is known.
-    pub fn check_symbolic<L: Logic>(
-        logic: &L,
-        evidence: SliceOffsetEvidence<L::Int>,
-    ) -> Option<L::Bool>
-    where
-        L::Bool: std::ops::Not<Output = L::Bool>,
-    {
-        let shape = match &evidence.shape {
-            SliceShape::Thin => SliceResult::Thin,
-            SliceShape::Slice { actual, expected } => SliceResult::Slice { actual, expected },
-        };
-        Some(SliceOffset::check_condition(
-            logic,
-            &evidence.result_addr,
-            &evidence.slice_addr,
-            &evidence.start,
-            &evidence.stride,
-            shape,
-        ))
     }
 }

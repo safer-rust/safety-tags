@@ -27,6 +27,14 @@ impl NoPadding {
             None => element().filter(|dense| *dense),
         }
     }
+
+    pub fn check(evidence: NoPaddingEvidence) -> Option<bool> {
+        match evidence {
+            NoPaddingEvidence::Scalar => Some(true),
+            NoPaddingEvidence::Fields { size, fields } => NoPadding::check_fields(size, fields),
+            NoPaddingEvidence::Array { len, element } => NoPadding::check_array(len, || element),
+        }
+    }
 }
 
 pub enum NoPaddingEvidence {
@@ -39,14 +47,4 @@ pub enum NoPaddingEvidence {
         len: Option<u64>,
         element: Option<bool>,
     },
-}
-
-impl super::NoPadding {
-    pub fn check(evidence: NoPaddingEvidence) -> Option<bool> {
-        match evidence {
-            NoPaddingEvidence::Scalar => Some(true),
-            NoPaddingEvidence::Fields { size, fields } => NoPadding::check_fields(size, fields),
-            NoPaddingEvidence::Array { len, element } => NoPadding::check_array(len, || element),
-        }
-    }
 }
