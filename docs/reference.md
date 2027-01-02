@@ -844,10 +844,10 @@ evidence only for the same forward byte range.
   `AccessEvent` with `AccessKind::Write` and its own guard and overlap predicate.
   The host can keep both overlap predicates symbolic.
   Use `AliasFact::Source` for the permission granted by a source reference.
-  A shared source cannot grant exclusive access. Use `AliasFact::Unbacked`
-  when no permission protects a view. This conflicts with exclusive access
-  and leaves shared access unresolved. The host tracks missing evidence
-  separately, including escapes without a delegated caller obligation.
+  A shared source cannot grant exclusive access. If the host cannot
+  establish the source permission or justify an escape through a caller
+  obligation, it marks the evidence incomplete. Both shared and exclusive
+  requests remain unresolved unless another fact or event proves a conflict.
 
   Use `AliasFact::Independent` for an independent permission with a guard
   and an overlap predicate. A retained read-only permission is shared.

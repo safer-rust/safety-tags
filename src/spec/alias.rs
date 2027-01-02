@@ -15,9 +15,6 @@ pub enum Access {
 pub enum AliasFact<B> {
     /// Permission carried by the reference from which the view originates.
     Source(Access),
-    /// No backing permission protects the view. Exclusivity cannot be
-    /// guaranteed and shared access still needs evidence.
-    Unbacked,
     /// A competing permission active under `guard`. Shared access here
     /// means read-only access. Use `SharedBorrow` for a Rust reference.
     Independent {
@@ -145,11 +142,7 @@ impl Alias {
             let (guard, overlap, incompatible) = match fact {
                 AliasFact::Source(Access::Exclusive) => continue,
                 AliasFact::Source(Access::Shared) if current == Access::Shared => continue,
-                AliasFact::Unbacked if current == Access::Shared => {
-                    unknown = Constant(true);
-                    continue;
-                }
-                AliasFact::Source(Access::Shared) | AliasFact::Unbacked => {
+                AliasFact::Source(Access::Shared) => {
                     conflict = Constant(true);
                     continue;
                 }
