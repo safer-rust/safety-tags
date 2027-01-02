@@ -18,11 +18,9 @@ pub mod expression;
 pub mod loops;
 
 use syn::{
-    Expr, Lit, Result as SynResult, Token, Type,
+    Expr, Lit, Result as SynResult, Token,
     parse::{Parse, ParseStream},
 };
-
-use quote::ToTokens;
 
 /// The raw syntactic form of a property call `tag(arg0, arg1, ...)` parsed
 /// from an attribute — the *unevaluated* stage, before semantic resolution
@@ -121,7 +119,7 @@ impl Parse for AttrProperty {
     /// Supported forms:
     /// - `NonNull(x)`
     /// - `NonNull(x), kind = "precond"`
-    /// - `Align(return, T) if Align(p, T)`
+    /// - `Align::<T>(return) if Align::<T>(p)`
     fn parse(input: ParseStream<'_>) -> SynResult<Self> {
         let mut property = parse_property_head(input)?;
 
@@ -352,14 +350,8 @@ pub(crate) fn alternative(
     parse.parse2(tokens.clone())
 }
 
-/// Parse a property call head `tag(arg0, arg1, ...)`.
-///
-/// The argument list is parsed position-by-position rather than as a single
-/// `Expr::Call`, because property arguments may be generic *types* (e.g.
-/// `ValidTransmute(T, Option<NonZero<T>>)`) that `syn` cannot parse as value
-/// expressions.
+/// Parse `Tag::<T>(values...)` or a call with inferred types.
 fn parse_property_head(input: ParseStream<'_>) -> SynResult<AttrProperty> {
-    // Keep the type-aware call parser for ordinary tags with generic type arguments.
     let fork = input.fork();
     if let Ok(expr) = fork.parse::<Expr>() {
         reject_bare_operation(&expr)?;
@@ -390,18 +382,18 @@ fn parse_property_head(input: ParseStream<'_>) -> SynResult<AttrProperty> {
         }
     }
     let path: syn::Path = input.parse()?;
-    let tag = path
+    let segment = path
         .segments
         .last()
-        .map(|seg| seg.ident.to_string())
         .ok_or_else(|| syn::Error::new_spanned(&path, "missing property name"))?;
 
+    let tag = segment.ident.to_string();
     let content;
     syn::parenthesized!(content in input);
 
     let mut args: Vec<Expr> = Vec::new();
     while !content.is_empty() {
-        let arg = parse_property_arg(&content)?;
+        let arg: Expr = content.parse()?;
         if tag == "any" && content.peek(Token![:]) {
             content.parse::<Token![:]>()?;
             let role: syn::Ident = content.parse()?;
@@ -416,62 +408,13 @@ fn parse_property_head(input: ParseStream<'_>) -> SynResult<AttrProperty> {
         content.parse::<Token![,]>()?;
     }
 
+    safety_tags_syntax::lower_types(segment, &mut args)?;
     Ok(AttrProperty {
         tag,
         args,
         kind: None,
         condition: None,
     })
-}
-
-/// Parse a single property argument as an `Expr`.
-///
-/// Arguments are usually types (`Option<NonZero<T>>`, `[T; N]`, `T`), which
-/// `syn` cannot parse as value expressions (it would read `<`/`>` as comparison
-/// operators), so we try `Type` first and wrap its token stream as
-/// `Expr::Verbatim`.  Plain path types (single- or multi-segment identifiers
-/// without generics) are kept as `Expr::Path` so downstream place/ident
-/// resolution still recognises them.  Arguments that are genuine expressions
-/// (`0`, `x + 1`, `ptr.0`) fail type parsing and fall back to `Expr`.
-fn parse_property_arg(input: ParseStream<'_>) -> SynResult<Expr> {
-    // Arguments that begin with a parenthesised group are tuple/parenthesised
-    // expressions (e.g. the disjunctive grouping `(Align(head, T), ValidPtr(...))`
-    // inside `any`), never types.  syn's `Type` parser is fooled by these: it
-    // parses `(Align(head, T))` as a `Type::Paren` around just `Align` and
-    // silently leaves the rest of the group unparsed, which then surfaces as a
-    // spurious `unexpected token, expected `)`` error.  Parse them directly as
-    // expressions instead.
-    if input.peek(syn::token::Paren) || input.peek(Token![_]) {
-        return input.parse::<Expr>();
-    }
-
-    let fork = input.fork();
-    if fork.parse::<Type>().is_ok() && (fork.is_empty() || fork.peek(Token![,])) {
-        let ty: Type = input.parse()?;
-        return Ok(type_to_arg_expr(ty));
-    }
-    input.parse::<Expr>()
-}
-
-/// Convert a parsed argument `Type` back into the `Expr` form expected by the
-/// property builder: plain paths stay `Expr::Path`, everything else (generics,
-/// arrays, tuples, references) becomes `Expr::Verbatim`.
-fn type_to_arg_expr(ty: Type) -> Expr {
-    if let Type::Path(type_path) = &ty
-        && type_path.qself.is_none()
-        && type_path
-            .path
-            .segments
-            .iter()
-            .all(|s| matches!(s.arguments, syn::PathArguments::None))
-    {
-        return Expr::Path(syn::ExprPath {
-            attrs: Vec::new(),
-            qself: None,
-            path: type_path.path.clone(),
-        });
-    }
-    Expr::Verbatim(ty.to_token_stream())
 }
 
 pub(crate) const LIFETIME_PREFIX: &str = "__rapx_lifetime_";

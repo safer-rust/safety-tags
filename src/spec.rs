@@ -4,7 +4,7 @@
 //! Bind a property with [`Align::from_property`] or match a [`CheckRequest`].
 //! Resolve its operands before calling the check.
 //!
-//! - [`NonNull::check_address`] checks a resolved address.
+//! - [`NonNull::check`] checks a pointer without dereferencing it.
 //! - [`Allocated::check_elements`] takes a resolved [allocation](crate::intrinsic::Allocation),
 //!   element size and count.
 //! - [`Typed::check`] accepts [`TypedEvidence`] for the access.
@@ -83,7 +83,7 @@ define_properties! {
     Alias(p: Target): Hazard => Alias::check;
 
     /// The address of `p` satisfies the alignment of `T`. See [`Align::check`].
-    Align[pointee](p: Target, T: Ty): Precond => Align::check;
+    Align(p: Target, T: Ty = pointee(p)): Precond => Align::check;
 
     /// The pointee's storage [is live](Alive::check) at the point of use.
     /// With a lifetime argument, the source must also [outlive it](Alive::check_lifetime).
@@ -93,9 +93,9 @@ define_properties! {
 
     /// A [live allocation](Allocated::check_subrange) covers the requested elements at `p`. A named allocator can be specified with `allocator = name`.
     /// See [byte](Allocated::check_bytes) and [element](Allocated::check_elements) checks for Rust hosts.
-    Allocated[pointee](p: Target): Precond => Allocated::check_bytes as Pointer;
-    Allocated(p: Target, T: Ty, n: Expr = 1): Precond => Allocated::check_elements as Elements;
-    Allocated(p: Target, T: Ty, n: Expr = 1, allocator: Ident): Precond => Allocated::check_elements as Allocator;
+    Allocated(p: Target): Precond => Allocated::check_bytes as Pointer;
+    Allocated(p: Target, T: Ty = pointee(p), n: Expr = 1): Precond => Allocated::check_elements as Elements;
+    Allocated(p: Target, T: Ty = pointee(p), n: Expr = 1, allocator: Ident): Precond => Allocated::check_elements as Allocator;
 
     /// Raw pointer updates are synchronized or atomic.
     AtomicUpdate(T: Ty): Precond => AtomicUpdate::check_bound;
@@ -105,9 +105,9 @@ define_properties! {
 
     /// A [pointer movement](InBound::check_within) stays within its allocation,
     /// or a slice [index](InBound::check_index) or [range](InBound::check_range) fits.
-    InBound[pointee](p: Target): Precond => InBound::check_pointer as Pointer;
+    InBound(p: Target): Precond => InBound::check_pointer as Pointer;
     InBound(slice: Target, index: Expr): Precond [index_access] => InBound::check_selection as Slice;
-    InBound(p: Target, T: Ty, count: Expr = 1): Precond => InBound::check_typed_pointer as TypedPointer;
+    InBound(p: Target, T: Ty = pointee(p), count: Expr = 1): Precond => InBound::check_typed_pointer as TypedPointer;
 
     /// The index selects a valid element or range for a slice of this length.
     /// Rust hosts can check an [index](IndexInBound::check_index) or [half-open range](IndexInBound::check_half_open) directly.
@@ -120,8 +120,8 @@ define_properties! {
     IndicesInBound(indices: Target, len: Expr): Precond => IndicesInBound::check;
 
     /// The selected elements are initialized and satisfy the type invariant of `T`. See [prefix coverage](Init::check_prefix) and [concrete accesses](Init::check_elements).
-    Init[pointee](p: Target): Precond | Hazard | Option => Init::check as Pointer;
-    Init(p: Target, T: Ty, n: Expr = 1): Precond | Hazard | Option => Init::check as Elements;
+    Init(p: Target): Precond | Hazard | Option => Init::check as Pointer;
+    Init(p: Target, T: Ty = pointee(p), n: Expr = 1): Precond | Hazard | Option => Init::check as Elements;
 
     /// The type contains no interior mutability.
     NoInternalMut(T: Ty): Precond => NoInternalMut::check_bound;
@@ -184,8 +184,8 @@ define_properties! {
     Trait(T: Ty, bound: Ident): Precond | Option => Trait::check_evidence;
 
     /// Each selected value satisfies the type invariant of `T`. See [type checks](Typed::check).
-    Typed[pointee](p: Target): Precond => Typed::check as Pointer;
-    Typed(p: Target, T: Ty, n: Expr = 1): Precond => Typed::check as Elements;
+    Typed(p: Target): Precond => Typed::check as Pointer;
+    Typed(p: Target, T: Ty = pointee(p), n: Expr = 1): Precond => Typed::check as Elements;
 
     /// Interior mutation is exclusive to a unique owner.
     UniInternalMut(T: Ty): Precond => UniInternalMut::check_evidence;
@@ -219,7 +219,7 @@ define_properties! {
 
     /// The requested write respects read-only origins and active shared borrows.
     /// This does not establish alignment, pointer validity or ownership.
-    Writable[pointee](p: Target): Precond | Hazard => Writable::check;
+    Writable(p: Target): Precond | Hazard => Writable::check;
     Writable(p: Target, n: Expr): Precond | Hazard => Writable::check;
-    Writable(p: Target, T: Ty, n: Expr = 1): Precond | Hazard => Writable::check;
+    Writable(p: Target, T: Ty = pointee(p), n: Expr = 1): Precond | Hazard => Writable::check;
 }

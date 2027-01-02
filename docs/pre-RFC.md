@@ -64,7 +64,7 @@ In contrast, **safety tags** represent safety properties using a formal language
 - A property group can carry an optional `kind = "..."` tag for fine-grained categorization:
   ```rust
   #[safety::requires(
-    (ValidPtr(ptr, T, 1), Align(ptr, T), kind = "precond"),
+    (ValidPtr::<T>(ptr, 1), Align::<T>(ptr), kind = "precond"),
     (Alias(ptr, ret), kind = "hazard"),
   )]
   ```
@@ -75,11 +75,11 @@ In contrast, **safety tags** represent safety properties using a formal language
   attribute rather than repeated:
   ```rust
   // Preferred (merged)
-  #[safety::requires(ValidPtr(ptr, T, 1), Align(ptr, T), Init(ptr, T, 1))]
+  #[safety::requires(ValidPtr::<T>(ptr, 1), Align::<T>(ptr), Init::<T>(ptr, 1))]
   // Equivalent but verbose
-  // #[safety::requires(ValidPtr(ptr, T, 1))]
-  // #[safety::requires(Align(ptr, T))]
-  // #[safety::requires(Init(ptr, T, 1))]
+  // #[safety::requires(ValidPtr::<T>(ptr, 1))]
+  // #[safety::requires(Align::<T>(ptr))]
+  // #[safety::requires(Init::<T>(ptr, 1))]
   ```
 - `Prop` is a safety property (SP) instance. For safety properties in libcore and libstd,
   refer to [this document][primitive-sp] and our ongoing [paper].
@@ -91,7 +91,7 @@ Here are some basic syntax examples:
 #[safety::requires(SP1, SP2)]
 #[safety::requires((SP1, kind = "precond"), (SP2, kind = "hazard"))]
 #[safety::invariant(SP1, SP2)]
-#[safety::invariant(any(Null(p), (ValidPtr(p, T, 1), Align(p, T))))]
+#[safety::invariant(any(Null(p), (ValidPtr::<T>(p, 1), Align::<T>(p))))]
 #[safety::verify]
 #[safety::ensures(SP)]
 ```
@@ -114,7 +114,7 @@ raw-pointer counterpart of `Option` invariants:
 // A linked list node whose `next` field may be null
 #[safety::invariant(any(
     Null(self.next),
-    (ValidPtr(self.next, Node, 1), Align(self.next, Node))
+    (ValidPtr::<Node>(self.next, 1), Align::<Node>(self.next))
 ))]
 pub struct Node {
     value: u32,
@@ -122,17 +122,17 @@ pub struct Node {
 }
 ```
 
-In the `ptr::read` example, the `Owning` precondition and `Trait(T, Copy)` advisory can be grouped
+In the `ptr::read` example, the `Owning` precondition and `Trait::<T>(Copy)` advisory can be grouped
 under `any` because either `T: Copy` or `Owning(src)` must hold — non-Copy types require ownership
 transfer:
 
 ```rust
 #[safety::requires(
-    ValidPtr(src, T, 1),
-    Aligned(src, T),
-    Init(src, T, 1),
+    ValidPtr::<T>(src, 1),
+    Align::<T>(src),
+    Init::<T>(src, 1),
     Alias(src, ret),
-    any(Owning(src), Trait(T, Copy)),
+    any(Owning(src), Trait::<T>(Copy)),
 )]
 pub const unsafe fn read<T>(src: *const T) -> T { ... }
 ```
@@ -194,10 +194,10 @@ We can extract safety requirements above into propeties below:
 | Category      | Property | Arguments   | Description                                                                                                                                         |
 |---------------|----------|-------------|-----------------------------------------------------------------------------------------------------------------------------------------------------|
 | `requires`    | ValidPtr | src, T, 1   | `src` must be [valid] for reads (for 1 * sizeof(T) bytes).                                                                                          |
-| `requires`    | Aligned  | src, T      | `src` must be properly aligned (with T).                                                                                                            |
+| `requires`    | Align  | src, T      | `src` must be properly aligned (with T).                                                                                                            |
 | `requires`    | Init     | src, T, 1   | `src` must point to a properly initialized value of type `T`.                                                                                       |
 | `requires`    | Alias    | src, ret    | The return value may incur aliases between src and the return value (informational).                                                                 |
-| `requires`    | any      | Owning, Trait(T, Copy) | Either `src` must be uniquely owned (non-Copy types), or `T: Copy` must hold.                                                            |
+| `requires`    | any      | Owning, `Trait::<T>(Copy)` | Either `src` must be uniquely owned (non-Copy types), or `T: Copy` must hold.                                                            |
 
 [valid]: https://doc.rust-lang.org/std/ptr/index.html#safety
 [alignment]: https://doc.rust-lang.org/std/ptr/index.html#alignment
@@ -207,11 +207,11 @@ We can represent these safety requirements using safety tags as shown below.
 
 ```rust
 #[safety::requires(
-    ValidPtr(src, T, 1),
-    Aligned(src, T),
-    Init(src, T, 1),
+    ValidPtr::<T>(src, 1),
+    Align::<T>(src),
+    Init::<T>(src, 1),
     Alias(src, ret),
-    any(Owning(src), Trait(T, Copy)),
+    any(Owning(src), Trait::<T>(Copy)),
 )]
 pub const unsafe fn read<T>(src: *const T) -> T { ... }
 ```
@@ -233,17 +233,17 @@ SPs can be defined in TOML files to perform checks on user inputs and generate d
 An example definition of an SP is as follows:
 
 ```toml
-[tag.Aligned]
+[tag.Align]
 args = [ "p", "T" ]
 desc = "pointer `{p}` must be properly aligned for type `{T}`"
 expr = "p % alignment(T) = 0"
 url = "https://doc.rust-lang.org/nightly/std/ptr/index.html#alignment"
 ```
 
-We defined a property called `Aligned`, which includes two arguments, a dynamic description derived
+We defined a property called `Align`, which includes two arguments, a dynamic description derived
 from user input and some other fields. All fields are optional.
 
-When `#[safety::requires(Aligned(src, T))]` is used, a corresponding doc comment is generated:
+When `#[safety::requires(Align::<T>(src))]` is used, a corresponding doc comment is generated:
 
 ```rust
 #[doc = "pointer `src` must be properly aligned for type `T`"]
@@ -261,11 +261,11 @@ We also support SPs with arguments, which are required in verification scenarios
 
 ```rust
 #[safety::requires(
-    ValidPtr(src, T, 1),
-    Aligned(src, T),
-    Init(src, T, 1),
+    ValidPtr::<T>(src, 1),
+    Align::<T>(src),
+    Init::<T>(src, 1),
     Alias(src, ret),
-    any(Owning(src), Trait(T, Copy)),
+    any(Owning(src), Trait::<T>(Copy)),
 )]
 pub const unsafe fn read<T>(src: *const T) -> T { ... }
 ```
@@ -355,7 +355,7 @@ fn try_fold<B, F, R>(&mut self, mut init: B, mut f: F) -> R {
 
         // SAFETY: Because we incremented `guard.consumed`, the deque
         //         effectively forgot the element, so we can take ownership.
-        /* ValidPtr(elem, T, 1), Aligned(elem, T), Init(elem, T, 1), Owning(elem) */
+        /* ValidPtr::<T>(elem, 1), Align::<T>(elem), Init::<T>(elem, 1), Owning(elem) */
         unsafe { ptr::read(elem) }
     })
     .try_fold(init, &mut f)?;
@@ -368,7 +368,7 @@ fn try_fold<B, F, R>(&mut self, mut init: B, mut f: F) -> R {
 any property is missing, the linter will emit warnings or errors:
 
 ```rust
-error: `ValidPtr`, `Aligned`, `Init` are not discharged,
+error: `ValidPtr`, `Align`, `Init` are not discharged,
        refer to `core::ptr::read`'s document or safety propeties for their meanings.
    --> rust/library/alloc/src/collections/vec_deque/into_iter.rs:xxx:xxx
     |
@@ -376,7 +376,7 @@ LLL | unsafe { ptr::read(elem) }
     | ^^^^^^^^^^^^^^^^^^^^^^^^^^ For this unsafe call.
     |
     = NOTE: ValidPtr 👉 https://doc.rust-lang.org/std/ptr/index.html#safety
-    = NOTE: Aligned 👉 https://doc.rust-lang.org/std/ptr/index.html#alignment
+    = NOTE: Align 👉 https://doc.rust-lang.org/std/ptr/index.html#alignment
     = NOTE: Init 👉 The pointer must be initialized before calling `core::ptr::read`
 ```
 
@@ -396,16 +396,16 @@ Take one safety tag on `ptr::read` as an example:
 // or injected through RUSTFLAGS:
 // RUSTFLAGS="--cfg=safety -Zcrate-attr=feature(register_tool) -Zcrate-attr=register_tool(safety)"
 
-#[safety::requires(ValidPtr(src, T, 1), Aligned(src, T), Init(src, T, 1))]
+#[safety::requires(ValidPtr::<T>(src, 1), Align::<T>(src), Init::<T>(src, 1))]
 ```
 
 The attribute can expand to multiple downstream annotations for different tools. For example,
-`#[safety::requires(ValidPtr(src, T, 1), Aligned(src, T), Init(src, T, 1))]` on `ptr::read` could
+`#[safety::requires(ValidPtr::<T>(src, 1), Align::<T>(src), Init::<T>(src, 1))]` on `ptr::read` could
 generate:
 
 ```rust
 #[doc = "`src` must be [valid] for reads.\n\n[valid]: https://doc.rust-lang.org/std/ptr/index.html#safety"]
-#[rapx::requires(ValidPtr(src, T, 1), Aligned(src, T), Init(src, T, 1))]
+#[rapx::requires(ValidPtr::<T>(src, 1), Align::<T>(src), Init::<T>(src, 1))]
 #[kani::requires(kani::mem::can_dereference(src))]
 ```
 
@@ -598,7 +598,7 @@ fn try_fold<B, F, R>(&mut self, mut init: B, mut f: F) -> R
         #[ref(try_fold)] // 💡
         // SAFETY: Because we incremented `guard.consumed`, the deque
         //         effectively forgot the element, so we can take ownership.
-        /* ValidPtr(elem, T, 1), Aligned(elem, T), Init(elem, T, 1), Owning(elem) */
+        /* ValidPtr::<T>(elem, 1), Align::<T>(elem), Init::<T>(elem, 1), Owning(elem) */
         unsafe { ptr::read(elem) }
     })
     .try_fold(init, &mut f)?;
@@ -648,15 +648,15 @@ analysis and doc comments:
 
 ```rust
 // Syntax1: type provided explicitly — verifier can check the given type is valid
-#[safety::requires(Aligned(p, T))]
+#[safety::requires(Align::<T>(src))]
 // Syntax2: type inferred from the function signature — simpler for the annotator
-#[safety::requires(Aligned(p))]
+#[safety::requires(Align(src))]
 unsafe fn read<T>(src: *const T) {}
 ```
 
 The generic type `T` will be rendered in `#[doc]`, so it'd be tricky if the type needs
 [normalization] or trait bounds analysis. It happens to be the case that `ptr::read` has a safety
-property `Trait(T, Copy)` (informational, not a hard precondition).
+property `Trait::<T>(Copy)` (informational, not a hard precondition).
 
 [normalization]: https://rustc-dev-guide.rust-lang.org/normalization.html
 
@@ -664,7 +664,7 @@ Because attributes on expression are only available in HIR, is type fully normal
 I guess no.
 
 Trait solver may be involved, due to trait bounds analysis in safety property: if we hope to do
-better on `#[option::Trait(T, Copy)]`, each call of read on non-Copy T should requires a safety
+better on `#[option::Trait::<T>(Copy)]`, each call of read on non-Copy T should requires a safety
 reason.
 
 ## Better experience with more tooling

@@ -46,7 +46,9 @@
 //!     vec![PropertyArg::Expr(ContractExpr::Const(42))]);
 //! let args = NonNull::from_property(&p).unwrap();
 //! let verdict = match args.p.expr() {
-//!     Some(ContractExpr::Const(address)) => u64::try_from(*address).ok().map(NonNull::check_address),
+//!     Some(ContractExpr::Const(address)) => usize::try_from(*address).ok()
+//!         .map(std::ptr::without_provenance::<u8>)
+//!         .map(NonNull::check),
 //!     _ => None,
 //! };
 //! assert_eq!(verdict, Some(true));

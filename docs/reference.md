@@ -52,7 +52,7 @@ intervals directly from Rust syntax trees. For example,
    entries use the same tags and expression syntax.
 2. [bind](../src/bind.rs) matches arguments to signatures and builds conditions.
    [expand](../src/bind/expand.rs) expands compound tags and applies one-way implications
-   such as `Init(p, T, n)` implying `Typed(p, T, n)`.
+   such as `Init::<T>(p, n)` implying `Typed::<T>(p, n)`.
 3. [ir](../src/ir.rs) represents the resulting places, expressions, properties
    and clauses. In `Property<T, D, R>`, the host supplies handles for types,
    definitions and regions. [invariants](../src/bind/invariants.rs) applies invariant
@@ -87,7 +87,7 @@ For example, `#[rapx::ensures(NonNull(p) if return.is_ok())]` constrains
 `p` only on success. A guard on an argument such as `if x.result.is_err()`
 uses its entry value. A guard on `return` uses the result at function exit.
 
-The compound tag `Deref(p, T)`
+The compound tag `Deref::<T>(p)`
 asserts allocation and bounds.
 
 Function attributes accept these equivalent forms. Address checks against
@@ -98,19 +98,19 @@ allocation bounds use the `ValidNum` binder.
 | --- | --- |
 | `Null(p)` | `p.addr() == 0` |
 | `NonNull(p)` | `p.addr() != 0` |
-| `Align(p, T)` | `p.addr() % align_of(T) == 0` |
+| `Align::<T>(p)` | `p.addr() % align_of(T) == 0` |
 | `Align(p, layout.align())` | `p.addr() % layout.align() == 0` |
-| `Size(T, n)` | `size_of(T) == n` |
+| `Size::<T>(n)` | `size_of(T) == n` |
 | `ValidNum(n <= len)` | `n <= len` |
 
 In function contracts, `Align(p)` infers the pointee type. A type argument
-such as `Align(p, u32)` selects that type’s alignment. A numeric argument
+such as `Align::<u32>(p)` selects that type’s alignment. A numeric argument
 specifies a byte alignment. For example, `Align(return.unwrap_if_ok(), layout.align())`
 checks the requested alignment on successful allocation. The divisor must
 be provably nonzero.
 
 Tags and inline comparisons can also be mixed in a disjunction, for example
-`#[rapx::requires::any(p.addr() == 0, Align(p, u32))]`. An unconstrained
+`#[rapx::requires::any(p.addr() == 0, Align::<u32>(p))]`. An unconstrained
 pointer alone does not prove `Null(p)`. The address must equal zero on
 every path reaching the check.
 
@@ -127,13 +127,14 @@ Edit the `define_properties!` invocation in [src/spec.rs](../src/spec.rs).
 Each signature names the entry point a verifier uses after binding.
 
 ```rust,ignore
+Align(p: Target, T: Ty = pointee(p)): Precond => Align::check;
 NonNull(p: Target): Precond => NonNull::check;
-Allocated(p: Target, T: Ty, n: Expr = 1): Precond => Allocated::check_elements as Elements;
+Allocated(p: Target, T: Ty = pointee(p), n: Expr = 1): Precond => Allocated::check_elements as Elements;
 Typed(p: Target): Precond => Typed::check as Pointer;
 ```
 
 Each check method signature specifies the inputs required for that form.
-For example, `NonNull::check_address` takes a numeric address,
+For example, `NonNull::check` takes a pointer,
 `Allocated::check_elements` takes an allocation, element size and count,
 and `Typed::check` takes `TypedEvidence`. A tool can support
 individual signatures without implementing a global host interface.
@@ -147,24 +148,24 @@ combines integer bounds with evidence about writes.
 
 | Attribute | Meaning |
 | --- | --- |
-| `#[rapx::requires(Init(p, T))]` | The caller must establish initialization. |
-| `#[rapx::hazard(Uninit(T))]` | The operation produces an uninitialized value of type `T`. The type must permit this at the call site. A later write cannot repair an invalid value. |
+| `#[rapx::requires(Init::<T>(p))]` | The caller must establish initialization. |
+| `#[rapx::hazard(Uninit::<T>())]` | The operation produces an uninitialized value of type `T`. The type must permit this at the call site. A later write cannot repair an invalid value. |
 | `#[rapx::hazard(ValidString(bytes))]` | Subsequent mutation could invalidate UTF-8. |
-| `#[rapx::ensures(Init(p, T))]` | The function promises initialization on return. |
+| `#[rapx::ensures(Init::<T>(p))]` | The function promises initialization on return. |
 
 Use `Option` only inside `any` alongside at least one other alternative.
 For example, the following contract requires a successful alias check
 when the verifier cannot prove that `T` implements `Copy`.
 
 ```rust,ignore
-#[rapx::requires::any(Alias(src): Hazard, Trait(T, Copy): Option)]
+#[rapx::requires::any(Alias(src): Hazard, Trait::<T>(Copy): Option)]
 ```
 
 In JSON, put `"kind": "option"` on the corresponding branch of `"any"`.
 Both forms reject standalone options. All alternatives may be optional.
 
 ```rust,ignore
-#[rapx::requires::any(Size(T, 0): Option, Trait(T, Copy): Option)]
+#[rapx::requires::any(Size::<T>(0): Option, Trait::<T>(Copy): Option)]
 ```
 
 Either property suffices. If neither can be proved, the group yields
@@ -177,7 +178,7 @@ An `ensures` clause separately promotes its guarantees to postconditions.
 RAPx reports `UNKNOWN` for `Init` and `ValidString` hazards until it can prove
 the required property at subsequent uses.
 
-A function can then use `#[rapx::requires(Align(ptr, u32))]`. The declaration
+A function can then use `#[rapx::requires(Align::<u32>(ptr))]`. The declaration
 generates a `PropertyKind` and its argument forms. The Rust method
 `PropertyKind::addr_predicate` selects an [address comparison](../src/logic/predicate.rs)
 for `Align`, `Null` and `NonNull`. RAPx uses the same comparison when assuming
@@ -197,9 +198,9 @@ argument enum. The [macro](../macros/src/check_requests.rs) keeps these names
 independent of the predicate. Multiple forms may use the same predicate.
 
 ```rust,ignore
-InBound[pointee](p: Target): Precond => InBound::check_pointer as Pointer;
+InBound(p: Target): Precond => InBound::check_pointer as Pointer;
 InBound(slice: Target, index: Expr): Precond [index_access] => InBound::check_selection as Slice;
-InBound(p: Target, T: Ty, count: Expr = 1): Precond => InBound::check_typed_pointer as TypedPointer;
+InBound(p: Target, T: Ty = pointee(p), count: Expr = 1): Precond => InBound::check_typed_pointer as TypedPointer;
 ```
 
 Omit `as` when all signatures share a single argument view, as in `Writable`.
@@ -209,21 +210,29 @@ After overload resolution, [InBound](../src/spec/in_bound.rs) treats the
 [SubsliceTransmute](../src/spec/subslice_transmute.rs) accepts two `Ty` operands
 and resolves the element type of each slice.
 
-For `InBound(p, T, count)`, resolve `p` to an `Allocation`, `T` to its size in
+For `InBound::<T>(p, count)`, resolve `p` to an `Allocation`, `T` to its size in
 bytes and `count` to a magnitude. Supply the movement direction separately.
 Call `InBound::check_typed_pointer(region, element_size, count, backward)`.
 An unresolved operand leaves the result unknown. Byte count overflow fails the check.
 
-Omitting the pointer count selects one
-element. An explicit zero remains zero. A signature can declare one integer or boolean
-default, including before a named allocator in `Allocated`.
+Declare `T: Ty = pointee(p)` to infer the second argument from the first
+target. The signature binder resolves the type before selecting an overload.
+An explicit type takes precedence. In `Allocated(p, n)` the host resolves
+`n` as a count and infers the element type from `p`. Use `InBound::<_>(p, n)`
+for pointer bounds with an inferred type. The two-value form
+`InBound(slice, index)` selects a slice element or range.
+A missing pointee is a binding error.
+
+A signature can also declare one integer or boolean default, including before
+a named allocator in `Allocated`. Omitting the count selects one element.
+An explicit zero remains zero.
 
 | Call | Selected interpretation |
 | --- | --- |
-| `InBound(ptr, u32)` | Pointer bounds for the type `u32` |
+| `InBound::<u32>(ptr)` | Pointer bounds for the type `u32` |
 | `InBound(slice, i)` | Slice bounds for the index value `i` |
-| `InBound(ptr, u32, n)` | Pointer bounds for `n` elements |
-| `Size(T, n)` | Byte count expression |
+| `InBound::<u32>(ptr, n)` | Pointer bounds for `n` elements |
+| `Size::<T>(n)` | Byte count expression |
 
 `PropertySpec::select_form` matches arity and the argument roles supplied by
 the caller. `select_call` handles named allocators and consults
@@ -242,7 +251,7 @@ checks a Unicode scalar value for a `u32` input. Kani evaluates the Rust
 expression directly. The verifier binds the boolean operators to `And` and
 `Or` properties with numeric comparisons at the leaves.
 The interval spelling `ValidNum(n, "[0,len)")` is still accepted.
-`ContainNoType(T, Rc, Cell)` checks each excluded type. The selected form
+`ContainNoType::<T>(Rc, Cell)` checks each excluded type. The selected form
 describes the minimum signature. Use `spec.roles(form, args.len())` to
 iterate over the actual arguments, including the repeated ones.
 
@@ -252,7 +261,7 @@ iterate over the actual arguments, including the repeated ones.
 `InBound` and `Allocated`. [in_bound.rs](../src/spec/in_bound.rs) selects a rule for
 each index shape and pointer direction. [allocated.rs](../src/spec/allocated.rs)
 handles concrete offsets and checks coverage for subranges.
-`Allocated(p, T, allocator = A)` inserts a count of one before `A`.
+`Allocated::<T>(p, allocator = A)` inserts a count of one before `A`.
 
 [Property::memory_access](../src/ir.rs) binds the element type and count for
 `Allocated`, `Init`, `Typed` and pointer forms of `InBound`. Omitting the count
@@ -321,7 +330,7 @@ assert!(Allocated::check_interval(100, 104, 116, 116));
 assert!(!Allocated::check_interval(100, 104, 117, 116));
 ```
 
-For `Allocated(p, u32, 3)`, RAPx resolves the type, count and slice metadata
+For `Allocated::<u32>(p, 3)`, RAPx resolves the type, count and slice metadata
 to get a twelve-byte access. `Allocated::check_subrange` computes the two
 endpoints using mathematical integers and calls the generated
 `Allocated::check_interval_with`. A Rust host with an offset and length can
@@ -369,7 +378,7 @@ The closure receives the selected signature and its bound operands.
 
 ```rust,ignore
 let verdict = property.check(|request| match request {
-    CheckRequest::NonNull(args) => address(args.p).map(NonNull::check_address),
+    CheckRequest::NonNull(args) => pointer(args.p).map(NonNull::check),
     CheckRequest::Allocated(AllocatedArgs::Elements(args)) => {
         let count = match args.n {
             Some(expr) => eval_count(expr)?,
@@ -446,56 +455,54 @@ The [RAPx example](../demo/rapx/src/lib.rs) declares a contract on the safe
 
 ### Checks by declaration
 
-For `Align(p, T)`, call `Align::check::<T>(p)` directly in Rust. The type
+For `Align::<T>(p)`, call `Align::check::<T>(p)` directly in Rust. The type
 argument selects the required alignment independently of the pointer type.
-Hosts with a numeric address and alignment can call
-`Align::check_address(address, alignment)` (formerly `Align::check`).
 
 | Declaration | Method | Required inputs |
 | --- | --- | --- |
 | `Alias(p)` | `Alias::check` | Read, copy, ownership transfer or live borrow evidence |
-| `Align(p, T)` | `Align::check_address` | Address of `args.p` and positive alignment of `args.t` |
+| `Align::<T>(p)` | `Align::check::<T>` | Pointer and requested type `T` |
 | `Alive(p)` | `Alive::check` | Dangling and storage facts for `args.p` |
 | `Alive(p, lifetime, n)` | `Alive::check_range` | An empty range needs no live storage. Nonempty ranges require both storage and lifetime evidence. |
 | `Alive(p, lifetime)` | `Alive::check_range` | Count of one, storage facts and whether the source outlives the requested lifetime |
 | `Allocated(p)` | `Allocated::check_bytes` | Resolved allocation and inferred byte extent |
-| `Allocated(p, T[, n])` | `Allocated::check_elements` | Resolved allocation, element size and count |
-| `Allocated(p, T[, n], allocator)` | `Allocated::check_elements` | Same inputs after checking the named allocator |
-| `AtomicUpdate(T)` | `AtomicUpdate::check_bound` | Unsynchronized fields, atomic updates and plain writes |
-| `ContainNoType(T, excluded, ...)` | `ContainNoType::check` | Whether any excluded type occurs, including nested fields |
+| `Allocated::<T>(p[, n])` | `Allocated::check_elements` | Resolved allocation, element size and count |
+| `Allocated::<T>(p[, n], allocator)` | `Allocated::check_elements` | Same inputs after checking the named allocator |
+| `AtomicUpdate::<T>()` | `AtomicUpdate::check_bound` | Unsynchronized fields, atomic updates and plain writes |
+| `ContainNoType::<T>(excluded, ...)` | `ContainNoType::check` | Whether any excluded type occurs, including nested fields |
 | `InBound(p)` | `InBound::check_pointer` | Allocation size, pointer offset, byte extent and direction |
-| `InBound(p, T[, count])` | `InBound::check_typed_pointer` | Same region facts, with extent computed from the type and count |
+| `InBound::<T>(p[, count])` | `InBound::check_typed_pointer` | Same region facts, with extent computed from the type and count |
 | `InBound(slice, index)` | `InBound::check_selection` | Element or range selection and slice length |
 | `IndexInBound(index, len)` | `IndexInBound::check` | Element or normalized half-open range and length |
 | `IndicesDisjoint(left, right)` | `IndicesDisjoint::check` | Two ranges in the same index domain, with exclusive or open ends |
 | `IndicesInBound(indices, len)` | `IndicesInBound::check` | Every selection in the array and the indexed slice length |
 | `Init(p)` | `Init::check` | Liveness, slot kind, initialized prefix, offset and inferred count in the same unit |
-| `Init(p, T[, n])` | `Init::check` | Prefix valid for `T` and the requested element range |
-| `NoInternalMut(T)` | `NoInternalMut::check_bound` | Plain writes and atomic updates |
-| `NoPadding(T)` | `NoPadding::check` | Scalar, field layout or array element facts |
-| `NoRawPtr(T)` | `NoRawPtr::check` | Whether the type contains a raw pointer |
-| `NonNull(p)` | `NonNull::check_address` | Address of `args.p` |
+| `Init::<T>(p[, n])` | `Init::check` | Prefix valid for `T` and the requested element range |
+| `NoInternalMut::<T>()` | `NoInternalMut::check_bound` | Plain writes and atomic updates |
+| `NoPadding::<T>()` | `NoPadding::check` | Scalar, field layout or array element facts |
+| `NoRawPtr::<T>()` | `NoRawPtr::check` | Whether the type contains a raw pointer |
+| `NonNull(p)` | `NonNull::check` | Pointer resolved from `args.p` |
 | `NonOverlap(indices)` | `NonOverlap::check_indices` | All index ranges or all reference ranges as (address, byte length) pairs |
 | `NonOverlap(left, right)` | `NonOverlap::check_bytes` | Both addresses and their inferred byte extents |
-| `NonOverlap(left, right, T)` | `NonOverlap::check_arrays` | Both addresses, the size of `T` and a count of one |
-| `NonOverlap(left, right, T, n)` | `NonOverlap::check_arrays` | Both addresses, the size of `T` and the element count |
-| `NonVolatile(p[, T[, n]])` | `NonVolatile::check_bound` | Volatility of the requested range |
-| `Null(p)` | `Null::check_address` | Address of `args.p` |
+| `NonOverlap::<T>(left, right)` | `NonOverlap::check_arrays` | Both addresses, the size of `T` and a count of one |
+| `NonOverlap::<T>(left, right, n)` | `NonOverlap::check_arrays` | Both addresses, the size of `T` and the element count |
+| `NonVolatile(p)`, `NonVolatile::<T>(p[, n])` | `NonVolatile::check_bound` | Volatility of the requested range |
+| `Null(p)` | `Null::check` | Pointer resolved from `args.p` |
 | `Opened(fd)` | `Opened::check_bound` | Descriptor sign and known open state |
 | `Owning(p)` | `Owning::check_evidence` | Storage, origin and competing owners |
-| `Owning(p, T)` | `Owning::check_evidence` | Ownership facts for the specified pointee type |
-| `Owning(p, T, n)` | `Owning::check_evidence` | Ownership facts for the requested elements |
+| `Owning::<T>(p)` | `Owning::check_evidence` | Ownership facts for the specified pointee type |
+| `Owning::<T>(p, n)` | `Owning::check_evidence` | Ownership facts for the requested elements |
 | `Pinned(p, lifetime)` | `Pinned::check_bound` | Nullness and address stability for the requested lifetime |
-| `PtrFrom(p, T)` | `PtrFrom::check_evidence` | Matching transfer shares and whether the operation reconstructs an owner |
-| `RefSend(T)` | `RefSend::check` | Whether any shared mutation is unsynchronized |
-| `Size(T, bytes)` | `Size::check_bytes` | Actual and expected byte counts |
+| `PtrFrom::<T>(p)` | `PtrFrom::check_evidence` | Matching transfer shares and whether the operation reconstructs an owner |
+| `RefSend::<T>()` | `RefSend::check` | Whether any shared mutation is unsynchronized |
+| `Size::<T>(bytes)` | `Size::check_bytes` | Actual and expected byte counts |
 | `SliceOffset(result, slice, index)` | `SliceOffset::check` | Addresses in the same allocation, normalized start, element stride and result shape |
-| `SubsliceTransmute(From, To)` | `SubsliceTransmute::check_evidence` | Element types, licensed destination, SIMD relation, layouts and bit validity |
-| `Trait(T, bound)` | `Trait::check_evidence` | Copy, Sized and declared bound facts |
+| `SubsliceTransmute::<From, To>()` | `SubsliceTransmute::check_evidence` | Element types, licensed destination, SIMD relation, layouts and bit validity |
+| `Trait::<T>(bound)` | `Trait::check_evidence` | Copy, Sized and declared bound facts |
 | `Typed(p)` | `Typed::check` | [TypedEvidence](../src/spec/typed.rs) for the inferred pointee |
-| `Typed(p, T[, n])` | `Typed::check` | Type evidence for the requested elements of `T` |
-| `UniInternalMut(T)` | `UniInternalMut::check_evidence` | Plain writes, atomic updates and clonability |
-| `Uninit(T)` | `Uninit::check` | Result of the verifier’s uninitialized type validity query |
+| `Typed::<T>(p[, n])` | `Typed::check` | Type evidence for the requested elements of `T` |
+| `UniInternalMut::<T>()` | `UniInternalMut::check_evidence` | Plain writes, atomic updates and clonability |
+| `Uninit::<T>()` | `Uninit::check` | Result of the verifier’s uninitialized type validity query |
 | `Unreachable()` | `Unreachable::check` | No operands. The property tree supplies false automatically. |
 | `Unwrap(value, variant)` | `Unwrap::check` | Actual discriminant of `args.value` and expected discriminant of `args.variant` |
 | `ValidCString(p)` | `ValidCString::check` | Readable prefix through the first NUL |
@@ -503,9 +510,9 @@ Hosts with a numeric address and alignment can call
 | `ValidSimdMask(mask)` | `ValidSimdMask::check` | Integer lanes of the mask |
 | `ValidNum(condition, ...)` | `ValidNum::check_all` | Operator and resolved operands for each comparison in declaration order |
 | `ValidString(p)` | `ValidString::check` | Complete byte sequence in iterator order |
-| `ValidString(p, T, n)` | `ValidString::check` | Bytes in address order and resolved length |
-| `ValidTransmute(From, To)` | `ValidTransmute::check` | Type identity, layouts and allowed bit patterns |
-| `Writable(p[, T[, n]])` | `Writable::check` | Whether the write is empty, read-only status and borrow restrictions |
+| `ValidString::<T>(p, n)` | `ValidString::check` | Bytes in address order and resolved length |
+| `ValidTransmute::<From, To>()` | `ValidTransmute::check` | Type identity, layouts and allowed bit patterns |
+| `Writable(p[, n])`, `Writable::<T>(p[, n])` | `Writable::check` | Whether the write is empty, read-only status and borrow restrictions |
 
 Normalize inclusive ranges before using `IndexInBound::check`. If a range must
 advance, use `IndexInBound::check_nonempty_range` on the normalized endpoints.
@@ -623,7 +630,7 @@ An unresolved result can therefore remain `UNKNOWN`.
 
 ## Typed ranges
 
-For `Typed(p, T, n)`, classify `n` using constants and facts proved on the
+For `Typed::<T>(p, n)`, classify `n` using constants and facts proved on the
 current path. Use `ElementCount::Zero` for an empty selection, `One` for a
 single element, `Many` for at least two elements, and `Unknown` if the path
 does not determine a category. A zero byte length alone cannot establish an
@@ -697,7 +704,7 @@ interface and conversion from elements to bytes.
 
 [Size::check_bytes](../src/spec/size.rs) compares an exact layout with the requested byte count.
 `Size::check_fields` rejects counts smaller than any known field.
-`NonZST(T)` expands to `ValidNum(size_of(T) != 0)`.
+`NonZST::<T>()` expands to `ValidNum(size_of(T) != 0)`.
 A zero-sized type can implement Rust's `Sized` trait. Missing layout information
 does not establish either zero size or dynamic sizing.
 
@@ -707,13 +714,13 @@ end, `index < capacity` becomes `end <= capacity`.
 
 `NoPadding::check_fields` and `NoPadding::check_array` check layouts supplied recursively
 by RAPx. [src/logic/layout.rs](../src/logic/layout.rs) defines the representation evidence. An empty array contains no padding bytes.
-`ValidTransmute(T, U)` requires equal sizes and every valid representation of a
+`ValidTransmute::<T, U>()` requires equal sizes and every valid representation of a
 single `T` to be valid for `U`. For example,
 every valid `bool` fits in a `u8`, while a `u8` can contain an invalid `bool`.
 Unknown layouts and unsupported representations can leave the result
 undecided. Identity conversions need no concrete layout.
 
-`SubsliceTransmute([T], [U])` checks the validity of chunks of `size_of::<U>()`
+`SubsliceTransmute::<[T], [U]>()` checks the validity of chunks of `size_of::<U>()`
 bytes from a source slice. The element sizes may differ. For example,
 `align_to` can group four `u32` elements into a `Simd<u32, 4>` value.
 Alignment and the handling of prefix and suffix elements are separate obligations.
@@ -767,7 +774,7 @@ An unresolved length leaves the obligation open.
 | Contract | Required bytes |
 | --- | --- |
 | `ValidString(iter)` | Bytes in iteration order form a complete UTF-8 sequence. |
-| `ValidString(p, u8, n)` | The selected bytes form complete UTF-8 sequences. |
+| `ValidString::<u8>(p, n)` | The selected bytes form complete UTF-8 sequences. |
 | `ValidCString(p)` | Scanning from `p` reaches a NUL. Bytes after it are irrelevant. |
 | `ValidCString(p, n)` | The range contains exactly one NUL at offset `n - 1`. |
 | `ValidCString(p, n, with_nul = false)` | None of the selected bytes are NUL. An empty payload is allowed. |
@@ -803,8 +810,8 @@ evidence only for the same forward byte range.
   live owner of the same allocation.
 - `PtrFrom::matching_shares` matches the allocation root and owner type.
   `PtrFrom::check` checks transfer evidence for owner reconstruction.
-- `Alias(p)` names the source of an aliasing hazard. Both `Ptr2Ref(p, T)` and
-  `Ptr2RefUninit(p, T)` include this hazard, even for opaque foreign calls.
+- `Alias(p)` names the source of an aliasing hazard. Both `Ptr2Ref::<T>(p)` and
+  `Ptr2RefUninit::<T>(p)` include this hazard, even for opaque foreign calls.
   RAPx also infers missing hazards from recognized borrows, ownership transfers
   and value reads. For example, use
   `Alias(src)` for `dst.copy_from(src, count)` and `Alias(self)` for
@@ -837,7 +844,7 @@ with rustc and queries byte overlap only when the rule needs it.
   the result unknown.
 - `NonVolatile::check_bound` returns `None` when volatility is unknown.
   RAPx currently assumes nonvolatile memory.
-- `#[safety::requires(Writable(p, T, n))]` checks permission to write `n`
+- `#[safety::requires(Writable::<T>(p, n))]` checks permission to write `n`
   elements of type `T`. The default count is one. Use `Writable(p)` or
   `Writable(p, _, n)` to infer the element type. RAPx checks this precondition
   at each inferred write site. Zero-byte writes pass. Other writes fail if the
@@ -885,7 +892,7 @@ with respect to the object being checked.
 
 Both `define_compounds!` and `tag!` accept tag calls, inline comparisons and
 nested `&&` and `||` expressions. For example, the predicate catalog maps
-`p.addr() != 0` to `NonNull(p)` and `p.addr() % align_of(T) == 0` to `Align(p, T)`.
+`p.addr() != 0` to `NonNull(p)` and `p.addr() % align_of(T) == 0` to `Align::<T>(p)`.
 Parameter roles are optional. When specified, use `Ptr`, `Ty`, `Expr` or `Ident`.
 Within one block, tag names must be unique and required parameters must
 precede optional ones. The return type is always boolean. You may omit
@@ -910,7 +917,7 @@ Add a declaration to `define_compounds!` in
 
 ```rust,ignore
 ZST(T: Ty) -> bool {
-    Size(T, 0)
+    Size::<T>(0)
 }
 
 NonZST(T: Ty) -> bool {
@@ -918,7 +925,7 @@ NonZST(T: Ty) -> bool {
 }
 
 ValidPtr(p: Ptr, T: Ty?, n: Expr = 1) -> bool {
-    NonNull(p) && (ZST(T) || ValidNum(n == 0) || Deref(p, T, n))
+    NonNull(p) && (ZST::<T>() || ValidNum(n == 0) || Deref::<T>(p, n))
 }
 ```
 
@@ -929,11 +936,11 @@ to `1`. If the binder cannot infer the type, supply it explicitly.
 The following forms are equivalent when `T` is the pointee type of `src`.
 
 - `ValidPtr(src)`
-- `ValidPtr(src, T)`
-- `ValidPtr(src, T, 1)`
+- `ValidPtr::<T>(src)`
+- `ValidPtr::<T>(src, 1)`
 
-All three expand to `NonNull(src) && (ZST(T) || Deref(src, T, 1))`.
-`ZST(T)` expands to `Size(T, 0)`. For a zero-sized type this satisfies the
+All three expand to `NonNull(src) && (ZST::<T>() || Deref::<T>(src, 1))`.
+`ZST::<T>()` expands to `Size::<T>(0)`. For a zero-sized type this satisfies the
 disjunction. A zero element count also satisfies it. The pointer must still be non-null.
 
 The macro builds the boolean tree and records positional parameter references
@@ -951,7 +958,7 @@ formats each supplied operand for `property.contract_call(names)`.
 
 [`CompoundSpec::expand`](../src/bind/expand.rs) does not infer pointee types.
 If you call it directly, resolve omitted types before expansion. Passing only
-`src` to the `ValidPtr` expander skips the `ZST(T)` branch and yields
+`src` to the `ValidPtr` expander skips the `ZST::<T>()` branch and yields
 `NonNull(src) && Deref(src)`.
 
 ### Crate-local predicates
@@ -969,7 +976,7 @@ use safety_tags::tag;
 
 tag!(Readable(p: Ptr, T: Ty, n: Expr = 1) -> bool {
     let a = p.addr();
-    a != 0 && a % align_of(T) == 0 && Allocated(p, T, n) && Init(p, T, n)
+    a != 0 && a % align_of(T) == 0 && Allocated::<T>(p, n) && Init::<T>(p, n)
 });
 ```
 

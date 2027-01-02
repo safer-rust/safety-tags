@@ -2,7 +2,7 @@
 
 /// # Safety
 /// The address must be nonzero and aligned for a `u32`.
-#[safety_tags::requires(Align(p, u32))]
+#[safety_tags::requires(Align::<u32>(p))]
 #[safety_tags::requires(NonNull(p))]
 pub unsafe fn word_address(p: *const u8) -> usize {
     let addr = p.addr();

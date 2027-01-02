@@ -19,6 +19,7 @@ struct Parameter {
 struct Form {
     params: Vec<Parameter>,
     lowered: bool,
+    infer_pointee: bool,
     method: Ident,
     variant: Option<Ident>,
     tag: Ident,
@@ -28,14 +29,34 @@ impl Parse for Form {
     fn parse(input: ParseStream<'_>) -> Result<Self> {
         let operands;
         parenthesized!(operands in input);
-        let mut params = Vec::new();
+        let mut params = Vec::<Parameter>::new();
+        let mut infer_pointee = false;
         while !operands.is_empty() {
             let name = operands.parse()?;
             operands.parse::<Token![:]>()?;
-            let role = operands.parse()?;
+            let role: Ident = operands.parse()?;
             let default = if operands.peek(Token![=]) {
                 operands.parse::<Token![=]>()?;
-                Some(operands.parse::<Lit>()?)
+                if role == "Ty" {
+                    let function: Ident = operands.parse()?;
+                    let args;
+                    parenthesized!(args in operands);
+                    let source: Ident = args.parse()?;
+                    if function != "pointee"
+                        || !args.is_empty()
+                        || !matches!(params.as_slice(), [p] if p.role == "Target" && p.name == source)
+                    {
+                        return Err(syn::Error::new(
+                            function.span(),
+                            "expected pointee(first_target) on the second parameter",
+                        ));
+                    }
+                    // The bound view always carries the resolved type.
+                    infer_pointee = true;
+                    None
+                } else {
+                    Some(operands.parse::<Lit>()?)
+                }
             } else {
                 None
             };
@@ -87,6 +108,7 @@ impl Parse for Form {
         Ok(Self {
             params,
             lowered,
+            infer_pointee,
             method,
             variant,
             tag,
@@ -169,8 +191,12 @@ pub(super) fn expand(input: TokenStream) -> Result<TokenStream> {
     let mut views = Vec::new();
     let mut variants = Vec::new();
     let mut routes = Vec::new();
+    let mut inferred = Vec::new();
 
     for Declaration { kind, forms } in catalog.declarations {
+        if forms.iter().any(|form| form.infer_pointee) {
+            inferred.push(kind.clone());
+        }
         let args_type = format_ident!("{}Args", kind);
         let mut groups = BTreeMap::<_, Vec<_>>::new();
         for (index, form) in forms.iter().enumerate() {
@@ -329,6 +355,16 @@ pub(super) fn expand(input: TokenStream) -> Result<TokenStream> {
     }
 
     Ok(quote! {
+        impl PropertyKind {
+            /// Whether the signature binder should infer an omitted second argument.
+            pub(crate) const fn infer_pointee(self) -> bool {
+                match self {
+                    #(Self::#inferred => true,)*
+                    _ => false,
+                }
+            }
+        }
+
         #(#views)*
 
         /// Bound operands for one atom of an expanded property.

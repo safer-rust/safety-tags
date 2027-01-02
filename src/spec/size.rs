@@ -12,7 +12,7 @@ impl Size {
     }
 }
 
-/// The compound tag `ZST(T)` is equivalent to `Size(T, 0)`.
+/// The compound tag `ZST::<T>()` is equivalent to `Size::<T>(0)`.
 pub struct ZST;
 
 impl ZST {
@@ -21,7 +21,7 @@ impl ZST {
     }
 }
 
-/// The compound tag `NonZST(T)` requires a nonzero byte count.
+/// The compound tag `NonZST::<T>()` requires a nonzero byte count.
 pub struct NonZST;
 
 impl NonZST {

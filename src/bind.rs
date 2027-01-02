@@ -329,7 +329,7 @@ pub trait Signature<T: Copy + Eq, D: Copy + Eq, R: Copy + Eq>: Numbers<T, D> {
     fn slice_index(&self, slice: &Expr, index: &Expr) -> Option<PropertyArg<T, D, R>>;
     fn compound(&self, name: &str, exprs: &[Expr]) -> Option<Vec<Property<T, D, R>>>;
 
-    /// Omit the type for a single pointee, or use `_` before a count.
+    /// Infer the pointee for a single target or an unambiguous element count.
     /// Keep the target expression through compound expansion so every leaf
     /// (including Size in ValidPtr) uses the same host-resolved type.
     fn call(&self, name: &str, exprs: &[Expr]) -> Result<Vec<Property<T, D, R>>, String> {

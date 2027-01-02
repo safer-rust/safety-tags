@@ -117,6 +117,23 @@ pub enum LoopTerm {
 
 impl LoopTerm {
     pub(crate) fn from_predicate(mut expr: Expr) -> syn::Result<Self> {
+        if let Expr::Call(call) = &mut expr
+            && let Ok(segment) = safety_tags_syntax::tag_call(call)
+        {
+            let mut args = call.args.iter().cloned().collect();
+            safety_tags_syntax::lower_types(segment, &mut args)?;
+            // Loop hosts match reference mutability and associated types
+            // against the actual array element using the expression tree.
+            if segment.ident == "Init"
+                && let Some(Expr::Verbatim(tokens)) = args.get(1)
+                && let Ok(reference @ Expr::Reference(_)) = syn::parse2(tokens.clone())
+            {
+                args[1] = reference;
+            }
+            let tag = &segment.ident;
+            call.func = Box::new(syn::parse_quote!(#tag));
+            call.args = args.into_iter().collect();
+        }
         // Init also accepts local array targets. Leave selection of
         // the element type to the host's init_target implementation.
         if let Expr::Call(call) = &mut expr

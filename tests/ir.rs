@@ -379,7 +379,10 @@ fn unresolved_interval_limits_remain_obligations() {
 
 #[test]
 fn loop_pointer_invariants_check_the_argument_count() {
-    let term = parse_quote!(Allocated(p, T, len));
+    let term: loops::LoopTerm = parse_quote!(Allocated::<T>(p, len));
+    let loops::LoopTerm::Predicate(term) = term else {
+        panic!()
+    };
     assert!(matches!(
         loops::predicate(&term, LoopAnnotationKind::Invariant),
         Ok(Predicate::Pointer {
@@ -507,7 +510,7 @@ fn declaration_rejects_boolean_guard_on_nonboolean_return() {
 #[test]
 fn unresolved_premise_drops_the_entire_declaration() {
     let attr = safety_tags::syntax::parse_rapx_attr(
-        "#[rapx::ensures(NonNull(return) if Align(p, T))]",
+        "#[rapx::ensures(NonNull(return) if Align::<T>(p))]",
         "ensures",
     )
     .unwrap()
@@ -537,7 +540,7 @@ fn contract_calls_preserve_slice_types_and_nested_roles() {
     let alternatives = Call::new_or(vec![cast, alive]);
     assert_eq!(
         alternatives.contract_call(&Scope),
-        "Or(SubsliceTransmute([u8], [u16]), [postcond] Alive(ptr, 'a))"
+        "Or(SubsliceTransmute::<[u8], [u16]>(), [postcond] Alive(ptr, 'a))"
     );
 }
 
@@ -837,7 +840,7 @@ fn compound_reports_keep_supplied_arguments_on_each_property() {
 #[test]
 fn compound_omits_only_absent_branches() {
     let mut tags = Registry::builtins().clone();
-    tags.register("Case(p: Ptr, T: Ty?) { NonNull(p) && (Size(T, 0) || Size(T, 1)) }")
+    tags.register("Case(p: Ptr, T: Ty?) { NonNull(p) && (Size::<T>(0) || Size::<T>(1)) }")
         .unwrap();
     let case = tags.lookup("Case").unwrap();
     let display = |_: &str, expr: &Expr| safety_tags::compound::render_expr_src(expr);
@@ -891,7 +894,7 @@ fn option_requires_another_alternative() {
             .unwrap()
             .bind(|entry| Ok(atom(&entry.tag)))
     };
-    let pair = source("Alias(src): Hazard, Trait(T, Copy): Option").unwrap();
+    let pair = source("Alias(src): Hazard, Trait::<T>(Copy): Option").unwrap();
     assert_eq!(pair.disjuncts()[0].contract_kind(), ContractKind::Hazard);
     assert_eq!(pair.disjuncts()[1].contract_kind(), ContractKind::Option_);
     assert_eq!(pair.contract_kind(), ContractKind::Precond);
@@ -900,7 +903,7 @@ fn option_requires_another_alternative() {
             .unwrap(),
         [pair]
     );
-    let options = source("Size(T, 0): Option, Trait(T, Copy): Option").unwrap();
+    let options = source("Size::<T>(0): Option, Trait::<T>(Copy): Option").unwrap();
     assert_eq!(options.contract_kind(), ContractKind::Precond);
     assert!(
         options
@@ -913,8 +916,8 @@ fn option_requires_another_alternative() {
             .unwrap(),
         [options]
     );
-    assert!(source("Size(T, 0): Option").is_err());
-    assert!(source("Align(p, T): Option, Init(p)").is_err());
+    assert!(source("Size::<T>(0): Option").is_err());
+    assert!(source("Align::<T>(p): Option, Init(p)").is_err());
     assert!(parse_rapx_attr("#[rapx::option(Init(p))]", "option").is_err());
     assert!(parse_rapx_attr(r#"#[rapx::requires(Init(p), kind = "option")]"#, "requires").is_err());
     assert!(json(r#"{"tag":"Init","kind":"option"}"#).is_err());
@@ -1005,9 +1008,32 @@ fn pointer_tags_infer_before_overload_selection_and_expansion() {
             .call(tag, &[parse_quote!(Arg_0), parse_quote!(T)])
             .unwrap();
         assert_eq!(explicit[0].try_type_arg_at(1), Some("explicit"));
+        if tag != "Align" {
+            let counted = Scope
+                .call(
+                    tag,
+                    &[parse_quote!(Arg_0), parse_quote!(_), parse_quote!(0)],
+                )
+                .unwrap();
+            let spec = spec::find_spec(tag).unwrap();
+            if matches!(tag, "Allocated" | "Typed" | "Init") {
+                let call = safety_tags::syntax::parse_contract_attr(
+                    &format!("#[rapx::requires({tag}(Arg_0, 0))]"),
+                    "requires",
+                )
+                .unwrap()
+                .unwrap();
+                assert_eq!(Scope.call(tag, &call.args).unwrap(), counted);
+            }
+            let args = spec.bind_args(&counted[0]).unwrap();
+            let count = if tag == "InBound" { "count" } else { "n" };
+            assert_eq!(args.ty("T"), Some(&"node"));
+            assert_eq!(args.default_expr(count), Some(1));
+            assert_eq!(args.expr(count), Some(&E::Const(0)));
+        }
     }
     let attr = safety_tags::syntax::parse_contract_attr(
-        "#[rapx::requires(ValidPtr(Arg_0, _, 3))]",
+        "#[rapx::requires(ValidPtr(Arg_0, 3))]",
         "requires",
     )
     .unwrap()
@@ -1088,8 +1114,8 @@ fn loop_alternatives_preserve_groups_and_reject_invalid_branches() {
         safety_tags::ir::map_atoms(property, &mut |atom| atom.origin = None);
     }
     assert_eq!(default, vec![Prop::conjunction(signature)]);
-    assert!(read("#[rapx::loops::invariant(ValidPtr(Arg_0, _, 2, 3))]").is_err());
-    let args = "Null(Arg_0), (Align(Arg_0), ValidPtr(Arg_0, _, 2), Typed(Arg_0), Owning(Arg_0))";
+    assert!(read("#[rapx::loops::invariant(ValidPtr::<_>(Arg_0, 2, 3))]").is_err());
+    let args = "Null(Arg_0), (Align(Arg_0), ValidPtr::<_>(Arg_0, 2), Typed(Arg_0), Owning(Arg_0))";
     let result = read(&format!("#[rapx::loops::invariant::any({args})]")).unwrap();
     assert_eq!(
         result,

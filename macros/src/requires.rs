@@ -44,41 +44,45 @@ fn predicate(input: ParseStream<'_>) -> syn::Result<TokenStream> {
         return valid_num(input, false);
     }
     let tag: Ident = input.parse()?;
+    let ty = if input.peek(Token![::]) {
+        input.parse::<Token![::]>()?;
+        input.parse::<Token![<]>()?;
+        let ty = input.parse::<Type>()?;
+        input.parse::<Option<Token![,]>>()?;
+        input.parse::<Token![>]>()?;
+        Some(ty)
+    } else {
+        None
+    };
     let args;
     parenthesized!(args in input);
-    let check = match tag.to_string().as_str() {
-        "Size" => {
-            let ty: Type = args.parse()?;
-            args.parse::<Token![,]>()?;
+    let check = match (tag.to_string().as_str(), ty) {
+        ("Size", Some(ty)) => {
             let bytes: Expr = args.parse()?;
             quote! { ::safety_tags::spec::Size::check::<#ty>(#bytes) }
         }
-        "ZST" | "NonZST" => {
-            let ty: Type = args.parse()?;
-            quote! { ::safety_tags::spec::#tag::check::<#ty>() }
-        }
-        "ValidNum" => valid_num(&args, true)?,
-        "ValidSimdMask" => {
+        ("ZST" | "NonZST", Some(ty)) => quote! { ::safety_tags::spec::#tag::check::<#ty>() },
+        ("ValidNum", None) => valid_num(&args, true)?,
+        ("ValidSimdMask", None) => {
             let mask: Expr = args.parse()?;
             quote! { ::safety_tags::spec::ValidSimdMask::check(&(#mask)) }
         }
-        "Align" => {
+        ("Align", None | Some(Type::Infer(_))) => {
             let p: Expr = args.parse()?;
-            if args.is_empty() {
-                return Ok(quote! { (#p).is_aligned() });
-            }
-            args.parse::<Token![,]>()?;
-            let ty: Type = args.parse()?;
+            quote! { (#p).is_aligned() }
+        }
+        ("Align", Some(ty)) => {
+            let p: Expr = args.parse()?;
             quote! { ::safety_tags::spec::Align::check::<#ty>(#p) }
         }
-        "Null" | "NonNull" => {
+        ("Null" | "NonNull", None) => {
             let p: Expr = args.parse()?;
             quote! { ::safety_tags::spec::#tag::check(#p) }
         }
         _ => {
             return Err(syn::Error::new(
                 tag.span(),
-                "unsupported safety tag in Kani precondition",
+                "unsupported safety tag or type arguments in Kani precondition",
             ));
         }
     };

@@ -5,7 +5,7 @@ use safety_tags_macros::define_compounds;
 define_compounds! {
     /// The type occupies zero bytes.
     ZST(T: Ty) {
-        Size(T, 0)
+        Size::<T>(0)
     }
 
     /// The type occupies at least one byte.
@@ -15,7 +15,7 @@ define_compounds! {
 
     /// The pointer can be safely dereferenced: in-bounds and within a live allocation.
     Deref(p: Ptr, T: Ty?, n: Expr = 1) {
-        Allocated(p, T, n) && InBound(p, T, n)
+        Allocated::<T>(p, n) && InBound::<T>(p, n)
     }
 
     /// A valid pointer (valid for reads/writes): non-null, and dereferenceable
@@ -23,14 +23,14 @@ define_compounds! {
     /// non-nullness alone suffices ("every non-null pointer is valid for size-0
     /// accesses"; a null pointer is *never* valid).
     ValidPtr(p: Ptr, T: Ty?, n: Expr = 1) {
-        NonNull(p) && (ZST(T) || ValidNum(n == 0) || Deref(p, T, n))
+        NonNull(p) && (ZST::<T>() || ValidNum(n == 0) || Deref::<T>(p, n))
     }
 
     /// A raw pointer meets all requirements for sound `&T`/`&mut T` conversion:
     /// initialized, valid (non-null + dereferenceable), aligned, no aliasing
     /// conflict.
     Ptr2Ref(p: Ptr, T: Ty) {
-        Init(p, T, 1) && ValidPtr(p, T, 1) && Align(p, T) && Alias(p)
+        Init::<T>(p, 1) && ValidPtr::<T>(p, 1) && Align::<T>(p) && Alias(p)
     }
 
     /// A raw pointer meets all requirements for sound `&MaybeUninit<T>` /
@@ -38,7 +38,7 @@ define_compounds! {
     /// initialized — `Init` is deliberately absent), valid (non-null +
     /// dereferenceable), aligned, no aliasing conflict.
     Ptr2RefUninit(p: Ptr, T: Ty) {
-        Typed(p, T) && ValidPtr(p, T, 1) && Align(p, T) && Alias(p)
+        Typed::<T>(p) && ValidPtr::<T>(p, 1) && Align::<T>(p) && Alias(p)
     }
 
     /// Dropping `*p` (e.g. `ManuallyDrop::drop(&mut slot)`): the pointee is a valid
@@ -46,13 +46,13 @@ define_compounds! {
     /// again (`Alias` hazard — the `ManuallyDrop` wrapper stays live, so a later use
     /// reads through the freed allocation).
     Drop(p: Ptr, T: Ty?) {
-        ValidPtr(p, T) && Alias(p)
+        ValidPtr::<T>(p) && Alias(p)
     }
 
     /// Check pointer alignment and accessible bytes required by a layout. This
     /// does not establish the allocator's full layout-fit condition.
     Layout(p: Ptr, layout: Ptr) {
-        ValidNum(p % layout.align() == 0) && Allocated(p, u8, layout.size(), Global)
+        ValidNum(p % layout.align() == 0) && Allocated::<u8>(p, layout.size(), Global)
     }
 
     /// A pointer to an unsized value whose metadata is read (`size_of_val`,
@@ -68,7 +68,7 @@ define_compounds! {
     /// `size_of(T)`), otherwise `(end_or_len - ptr) / size_of(T)` elements.
     ZstAwareInBound(ptr: Ptr, T: Ty, end_or_len: Expr) {
         let n = if size_of(T) == 0 { 0 } else { (end_or_len - ptr) / size_of(T) };
-        InBound(ptr, T, n)
+        InBound::<T>(ptr, n)
     }
 
     /// `Init` with ZST-aware element counting (the slice-iterator counterpart of
@@ -76,7 +76,7 @@ define_compounds! {
     /// `(end_or_len - ptr) / size_of(T)` elements.
     ZstAwareInit(ptr: Ptr, T: Ty, end_or_len: Expr) {
         let n = if size_of(T) == 0 { 0 } else { (end_or_len - ptr) / size_of(T) };
-        Init(ptr, T, n)
+        Init::<T>(ptr, n)
     }
 
     // Auto-trait contracts
@@ -86,6 +86,6 @@ define_compounds! {
     /// annotations) and whose updates are read-only (`NoInternalMut`), exclusive
     /// (`UniInternalMut`), or atomic (`AtomicUpdate`).
     TamedRawPtr(T: Ty, ptr: Ptr) {
-        Allocated(ptr, T, 1) && Owning(ptr) && (NoInternalMut(T) || UniInternalMut(T) || AtomicUpdate(T))
+        Allocated::<T>(ptr, 1) && Owning(ptr) && (NoInternalMut::<T>() || UniInternalMut::<T>() || AtomicUpdate::<T>())
     }
 }

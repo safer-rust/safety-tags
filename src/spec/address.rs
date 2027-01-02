@@ -5,11 +5,6 @@ impl Null {
     pub const fn check<T: ?Sized>(p: *const T) -> bool {
         p.is_null()
     }
-
-    /// Test the resolved data address, ignoring pointer metadata.
-    pub const fn check_address(address: u64) -> bool {
-        address == 0
-    }
 }
 
 impl NonNull {
@@ -17,15 +12,10 @@ impl NonNull {
     pub const fn check<T: ?Sized>(p: *const T) -> bool {
         !Null::check(p)
     }
-
-    /// A nonzero address alone does not establish a live allocation.
-    pub const fn check_address(address: u64) -> bool {
-        !Null::check_address(address)
-    }
 }
 
 impl Align {
-    /// Check `Align(p, T)` without dereferencing `p`. The source pointer may
+    /// Check `Align::<T>(p)` without dereferencing `p`. The source pointer may
     /// have a different pointee type. A null address satisfies alignment.
     ///
     /// ```
@@ -37,10 +27,5 @@ impl Align {
     /// ```
     pub fn check<T>(p: *const impl Sized) -> bool {
         p.cast::<T>().is_aligned()
-    }
-
-    /// Check a resolved address and byte alignment. Zero alignment returns `None`.
-    pub fn check_address(address: u64, alignment: u64) -> Option<bool> {
-        Some(address.checked_rem(alignment)? == 0)
     }
 }

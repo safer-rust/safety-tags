@@ -5,7 +5,7 @@ macro_rules! define_properties {
     // signatures before generating one enum variant and one registry entry.
     ($(
         $(#[$doc:meta])+
-        $kind:ident $([$infer:ident])? ($($first:tt)*)
+        $kind:ident ($($first:tt)*)
         : $role:ident $(| $other:ident)* $([$first_lowering:ident])? => $view:ident :: $method:ident $(as $method_variant:ident)?;
         $(
             $name:ident ($($params:tt)*)
@@ -17,7 +17,7 @@ macro_rules! define_properties {
         )*
         define_properties!(@registry $(
             $(#[$doc])+
-            $kind $(($infer))? [
+            $kind [
                 ($($first)*) $([$first_lowering])? => $view::$method $(as $method_variant)?;
                 $(($($params)*) $([$lowering])? => $next_view::$next_method $(as $next_method_variant)?;)*
             ] : $role $(| $other)*;
@@ -35,7 +35,7 @@ macro_rules! define_properties {
     };
     (@registry $(
         $(#[$doc:meta])+
-        $kind:ident $(($infer:ident))?
+        $kind:ident
         [$(($($params:tt)*) $([$lowering:ident])?
             => $view:ident :: $method:ident $(as $method_variant:ident)?;)+]
         : $role:ident $(| $other:ident)*;
@@ -64,14 +64,6 @@ macro_rules! define_properties {
                     $(Self::$kind => &[define_properties!(@role $role), $(define_properties!(@role $other)),*],)*
                     Self::Unknown => &[ContractKind::Precond],
                     Self::LoopEntryRangeEq | Self::NonOverlapPrefix => &[],
-                }
-            }
-
-            /// Whether the second operand defaults to the pointee type.
-            pub(crate) const fn infer_pointee(self) -> bool {
-                match self {
-                    $(Self::$kind => define_properties!(@infer $($infer)?),)*
-                    _ => false,
                 }
             }
 
@@ -123,23 +115,25 @@ macro_rules! define_properties {
                 => $view::$method $(as $method_variant)?;)*];)*
         }
     };
-    (@infer pointee) => { true };
-    (@infer) => { false };
     (@role Option) => { ContractKind::Option_ };
     (@role $role:ident) => { ContractKind::$role };
     (@lowering index_access) => { Some(signature::FormLowering::IndexAccess) };
     (@lowering) => { None };
     (@names $($p:ident: $arg:ident),+, ...) => { [$(stringify!($p)),+] };
-    (@names $($p:ident: $arg:ident $(= $n:literal)?),*) => { [$(stringify!($p)),*] };
+    (@names $($p:ident: $arg:ident $(= $n:expr)?),*) => { [$(stringify!($p)),*] };
     (@form $($p:ident: $arg:ident),+, ...) => {
         define_properties!(@form $($p: $arg),+)
     };
-    (@form $($p:ident: $arg:ident $(= $n:literal)?),*) => {
+    (@form $($p:ident: $arg:ident $(= $n:expr)?),*) => {
         [$(define_properties!(@arg $p $arg)),*]
     };
     (@variadic $($p:ident: $arg:ident),+, ...) => { true };
     (@variadic $($args:tt)*) => { false };
     (@defaults $($p:ident: $arg:ident),+, ...) => { None };
+    // Signature binding resolves pointee types before positional defaults.
+    (@defaults $p:ident: Target, $t:ident: Ty = pointee($source:ident) $($tail:tt)*) => {
+        define_properties!(@defaults $p: Target, $t: Ty $($tail)*)
+    };
     (@defaults $($p:ident: $arg:ident $(= $n:literal)?),*) => {
         define_properties!(@default 0; $($arg $(= $n)?,)*)
     };

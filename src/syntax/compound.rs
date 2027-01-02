@@ -85,6 +85,8 @@ pub fn render_expr_src(e: &Expr) -> String {
         .replace(" ,", ",")
         .replace(" (", "(")
         .replace(" :: ", "::")
+        .replace("::< ", "::<")
+        .replace(" >(", ">(")
 }
 
 pub fn extract_def_property_string(attr_str: &str) -> Option<String> {

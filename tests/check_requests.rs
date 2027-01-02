@@ -333,9 +333,9 @@ fn binding_records_the_selected_size_signature() {
     }
 
     let spec = safety_tags::spec::find_spec("Size").unwrap();
-    for source in ["Size(T, sized)", "Size(T, n)"] {
-        let call: syn::ExprCall = syn::parse_str(source).unwrap();
-        let exprs: Vec<_> = call.args.into_iter().collect();
+    for source in ["Size::<T>(sized)", "Size::<T>(n)"] {
+        let (_, exprs) =
+            safety_tags::syntax::predicate_parts(&syn::parse_str(source).unwrap()).unwrap();
         let property = safety_tags::bind::primitive::<u8, u8, u8>(
             spec,
             &exprs,

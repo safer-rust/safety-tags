@@ -1,5 +1,5 @@
 // Alignment alone permits a null address. No pointer is dereferenced.
-#[safety_tags::requires(Align(p, u32))]
+#[safety_tags::requires(Align::<u32>(p))]
 fn aligned_address(p: *const u8) {
     assert_eq!(p.addr() % align_of::<u32>(), 0);
     kani::cover!(p.is_null(), "an aligned address can be null");
@@ -36,7 +36,7 @@ fn verify_null() {
     null_address(core::ptr::without_provenance(kani::any()));
 }
 
-#[safety_tags::requires(Size(u32, bytes))]
+#[safety_tags::requires(Size::<u32>(bytes))]
 fn word_size(bytes: usize) {
     assert_eq!(bytes, 4);
     kani::cover!(bytes == 4, "a word occupies four bytes");
@@ -47,7 +47,7 @@ fn verify_size() {
     word_size(kani::any());
 }
 
-#[safety_tags::requires(ZST(T))]
+#[safety_tags::requires(ZST::<T>())]
 fn empty_array<T>() {
     assert_eq!(size_of::<[T; 8]>(), 0);
     kani::cover!(size_of::<T>() == 0, "a zero-sized element is reachable");
@@ -58,7 +58,7 @@ fn verify_zst() {
     empty_array::<()>();
 }
 
-#[safety_tags::requires(NonZST(T))]
+#[safety_tags::requires(NonZST::<T>())]
 fn element_count<T>(bytes: usize) -> usize {
     bytes / size_of::<T>()
 }

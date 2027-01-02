@@ -84,7 +84,7 @@ fn positional_forms_and_roles() {
 #[test]
 fn conditional_ensures() {
     let attr = parse_rapx_attr(
-        "#[rapx::ensures(Align(return, T) if Align(p, T))]",
+        "#[rapx::ensures(Align::<T>(return) if Align::<T>(p))]",
         "ensures",
     )
     .unwrap()
@@ -220,9 +220,9 @@ fn named_allocator_preserves_explicit_zero() {
         ir::{ContractExpr, PropertyArg},
     };
     let spec = find_spec("Allocated").unwrap();
-    for (source, count) in [("p, T, allocator = A", 1), ("p, T, 0, allocator = A", 0)] {
-        let call: syn::ExprCall = syn::parse_str(&format!("Allocated({source})")).unwrap();
-        let args: Vec<_> = call.args.into_iter().collect();
+    for (source, count) in [("p, allocator = A", 1), ("p, 0, allocator = A", 0)] {
+        let call = syn::parse_str(&format!("Allocated::<T>({source})")).unwrap();
+        let (_, args) = safety_tags::syntax::predicate_parts(&call).unwrap();
         let form = spec.select_call(&args, |_, _| unreachable!()).unwrap();
         let bound =
             bind_positional::<(), (), ()>(spec, form, &args, |role, arg| match (role, arg) {
@@ -292,20 +292,20 @@ fn c_string_flag_is_optional_and_checked() {
 fn selected_overload_preserves_operand_roles() {
     use safety_tags::ArgKind::Ident;
     for (source, expected) in [
-        ("ContainNoType(T, Rc, Cell)", &[Ty, Ident, Ident][..]),
+        ("ContainNoType::<T>(Rc, Cell)", &[Ty, Ident, Ident][..]),
         ("ValidNum(a < b, b < c)", &[Expr, Expr]),
-        ("SubsliceTransmute([u8], [u32])", &[Ty, Ty]),
+        ("SubsliceTransmute::<[u8], [u32]>()", &[Ty, Ty]),
         ("InBound(p)", &[Target]),
-        ("InBound(p, T)", &[Target, Ty]),
+        ("InBound::<T>(p)", &[Target, Ty]),
         ("InBound(s, i)", &[Target, Expr]),
         ("InBound(s, 1..3)", &[Target, Expr]),
-        ("InBound(p, T, n)", &[Target, Ty, Expr]),
+        ("InBound::<T>(p, n)", &[Target, Ty, Expr]),
         ("Allocated(p)", &[Target]),
-        ("Allocated(p, T)", &[Target, Ty]),
-        ("Allocated(p, T, n)", &[Target, Ty, Expr]),
-        ("Allocated(p, T, allocator = A)", &[Target, Ty, Ident]),
+        ("Allocated::<T>(p)", &[Target, Ty]),
+        ("Allocated::<T>(p, n)", &[Target, Ty, Expr]),
+        ("Allocated::<T>(p, allocator = A)", &[Target, Ty, Ident]),
         (
-            "Allocated(p, T, n, allocator = A)",
+            "Allocated::<T>(p, n, allocator = A)",
             &[Target, Ty, Expr, Ident],
         ),
     ] {
@@ -396,8 +396,8 @@ fn inline_comparisons_reuse_tag_definitions() {
         ),
         ("p.addr() != 0", "NonNull(p)"),
         ("p.addr() == 0", "Null(p)"),
-        ("size_of(T) == n", "Size(T, n)"),
-        ("p.addr() % align_of(T) == 0", "Align(p, T)"),
+        ("size_of(T) == n", "Size::<T>(n)"),
+        ("p.addr() % align_of(T) == 0", "Align::<T>(p)"),
         ("n <= 42", "ValidNum(n <= 42)"),
         ("n > 0 && n < 9", "ValidNum(n > 0 && n < 9)"),
         ("n == 0 || 8 / n <= 8", "ValidNum(n == 0 || 8 / n <= 8)"),
@@ -524,7 +524,7 @@ fn variadic_calls_preserve_interval_and_conjunction_syntax() {
     for source in [
         r#"ValidNum(n, "[0,len)")"#,
         "ValidNum(n > 0, n < 4, n != 3)",
-        "ContainNoType(T, Rc, Cell, Ref)",
+        "ContainNoType::<T>(Rc, Cell, Ref)",
     ] {
         let call = parse_rapx_attr(&format!("#[rapx::requires({source})]"), "requires")
             .unwrap()
@@ -601,5 +601,61 @@ fn variant_guards_distinguish_entry_from_exit() {
         };
         assert!(matches!(parse("x.field"), Some(Condition::Entry(p)) if p.tag == method));
         assert!(matches!(parse("return"), Some(Condition::Exit(p)) if p.tag == opposite));
+    }
+}
+
+#[test]
+fn explicit_type_arguments_follow_declared_roles() {
+    use safety_tags::compound::render_expr_src;
+    let parse = |call: &str| parse_rapx_attr(&format!("#[safety::requires({call})]"), "requires");
+    for spec in SPECS {
+        for form in spec.forms {
+            let mut types = vec![];
+            let mut values = vec![];
+            let mut expected = vec![];
+            for (i, role) in form.iter().enumerate() {
+                let operand = format!("arg{i}");
+                if *role == Ty {
+                    types.push(operand.clone());
+                } else {
+                    values.push(operand.clone());
+                }
+                expected.push(operand);
+            }
+            let source = if types.is_empty() {
+                format!("{}({})", spec.tag, values.join(","))
+            } else {
+                format!("{}::<{}>({})", spec.tag, types.join(","), values.join(","))
+            };
+            let call = parse(&source).unwrap().unwrap();
+            assert_eq!(
+                call.args.iter().map(render_expr_src).collect::<Vec<_>>(),
+                expected,
+                "{source}"
+            );
+        }
+    }
+    let call = parse("ValidTransmute::<*const u8, Vec<[u32; 4]>>()")
+        .unwrap()
+        .unwrap();
+    assert_eq!(call.args.len(), 2);
+    assert!(
+        call.args
+            .iter()
+            .all(|arg| matches!(arg, syn::Expr::Verbatim(_)))
+    );
+    let call = parse("InBound::<_>(p, n)").unwrap().unwrap();
+    assert!(matches!(call.args.as_slice(), [_, syn::Expr::Infer(_), _]));
+    for bad in [
+        "Size(T, 0)",
+        "ValidPtr(p, T, n)",
+        "NonZST(T)",
+        "Null::<T>(p)",
+        "Align::<T>(p, n)",
+        "Size::<T>()",
+        "ValidTransmute::<T>()",
+        "Align::<3>(p)",
+    ] {
+        assert!(parse(bad).is_err(), "{bad}");
     }
 }

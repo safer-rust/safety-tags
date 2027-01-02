@@ -32,31 +32,31 @@ In practice, a safety property may correspond to a precondition, an optional pre
 
 | ID  | Primitive SP | Meaning | Usage | Example API |
 |---|---|---|---|---|
-| I.1  | Align(p, T) | p \% alignment(T) = 0 | precond | [ptr::read()](https://doc.rust-lang.org/nightly/std/ptr/fn.read.html) | 
-| I.2  | Size(T, n) | sizeof(T) = n bytes | precond, option | `Size(u32, 4)` |
+| I.1  | `Align::<T>(p)` | p \% alignment(T) = 0 | precond | [ptr::read()](https://doc.rust-lang.org/nightly/std/ptr/fn.read.html) |
+| I.2  | `Size::<T>(n)` | sizeof(T) = n bytes | precond, option | `Size::<u32>(4)` |
 |      | - | - | precond | [NonNull::offset_from](https://doc.rust-lang.org/core/ptr/struct.NonNull.html#method.offset_from)  | 
-| I.3  | NoPadding(T)  | padding(T) = 0 | precond  | [intrinsics::raw_eq()](https://doc.rust-lang.org/std/intrinsics/fn.raw_eq.html) |
+| I.3  | `NoPadding::<T>()` | padding(T) = 0 | precond  | [intrinsics::raw_eq()](https://doc.rust-lang.org/std/intrinsics/fn.raw_eq.html) |
 | II.1  | NonNull(p) | p!= 0 | precond  | [NonNull::new_unchecked()](https://doc.rust-lang.org/std/ptr/struct.NonNull.html#method.new_unchecked) |
-| II.2 | Allocated(p, T, len, A) | $\forall$ i $\in$ 0..sizeof(T)*len, allocator(p+i) = A | precond | [Box::from_raw_in()](https://doc.rust-lang.org/std/boxed/struct.Box.html#method.from_raw_in) |
-| II.3  | InBound(p, T, len) | mem(p, p+ sizeof(T) * len) $\in$ single allocated object  | precond | [ptr::offset()](https://doc.rust-lang.org/std/primitive.pointer.html#method.offset)  |
+| II.2 | `Allocated::<T>(p, len, A)` | $\forall$ i $\in$ 0..sizeof(T)*len, allocator(p+i) = A | precond | [Box::from_raw_in()](https://doc.rust-lang.org/std/boxed/struct.Box.html#method.from_raw_in) |
+| II.3  | `InBound::<T>(p, len)` | mem(p, p+ sizeof(T) * len) $\in$ single allocated object  | precond | [ptr::offset()](https://doc.rust-lang.org/std/primitive.pointer.html#method.offset)  |
 | II.4  | NonOverlap(a, b, ...) | pairwise memory ranges are disjoint | precond | [ptr::copy_nonoverlapping()](https://doc.rust-lang.org/std/ptr/fn.copy_nonoverlapping.html)  |
 | III.1  | ValidNum(exp, vrange)  | exp $\in$ vrange | precond | [usize::add()](https://doc.rust-lang.org/std/primitive.usize.html#method.unchecked_add)  |
 | III.2  | ValidString(arange) | mem(arange) $\in$ utf-8 |  precond | [String::from_utf8_unchecked()](https://doc.rust-lang.org/std/string/struct.String.html#method.from_utf8_unchecked) |
 |        | ValidString(arange) | - | hazard | [String::as_bytes_mut()](https://doc.rust-lang.org/std/string/struct.String.html#method.as_bytes_mut) |
 | III.3  | ValidCStr(p, len) | mem(p+len, p+len+1) = '\0' | precond|  [CStr::from_bytes_with_nul_unchecked()](https://doc.rust-lang.org/std/ffi/struct.CStr.html#method.from_bytes_with_nul_unchecked)  |
-| III.4  | Init(p, T, len)  | $\forall$ i $\in$ 0..len, mem(p + sizeof(T) * i, p + sizeof(T) * (i+1)) = valid(T) (⇒ Typed) | precond | [MaybeUninit::slice_assume_init_mut()](https://doc.rust-lang.org/std/mem/union.MaybeUninit.html#method.slice_assume_init_mut) |
+| III.4  | `Init::<T>(p, len)` | $\forall$ i $\in$ 0..len, mem(p + sizeof(T) * i, p + sizeof(T) * (i+1)) = valid(T) (⇒ Typed) | precond | [MaybeUninit::slice_assume_init_mut()](https://doc.rust-lang.org/std/mem/union.MaybeUninit.html#method.slice_assume_init_mut) |
 |         | -  | - | hazard | [ptr::copy()](https://doc.rust-lang.org/std/ptr/fn.copy.html) |
 |         | -  | - | option | [ptr::copy()](https://doc.rust-lang.org/std/ptr/fn.copy.html) |
 | III.5  | Unwrap(x, T) | unwrap(x) = T | precond | [Option::unwrap_unchecked()](https://doc.rust-lang.org/std/option/enum.Option.html#method.unwrap_unchecked)  |
-| III.6  | Typed(p, T) | *p $\models$ TypeInvariant(T) | precond | [Rc::from_raw()](https://doc.rust-lang.org/beta/std/rc/struct.Rc.html#method.from_raw) |
-| III.7  | Uninit(T) | T permits an uninitialized value | hazard | [mem::uninitialized()](https://doc.rust-lang.org/std/mem/fn.uninitialized.html) |
+| III.6  | `Typed::<T>(p)` | *p $\models$ TypeInvariant(T) | precond | [Rc::from_raw()](https://doc.rust-lang.org/beta/std/rc/struct.Rc.html#method.from_raw) |
+| III.7  | `Uninit::<T>()` | T permits an uninitialized value | hazard | [mem::uninitialized()](https://doc.rust-lang.org/std/mem/fn.uninitialized.html) |
 | IV.1  | Owning(p) | ownership(*p) = none | precond | [Box::from_raw()](https://doc.rust-lang.org/std/boxed/struct.Box.html#method.from_raw)  |
 | IV.2  | Alias(p) | Track conflicting uses of p | hazard | [pointer::as_mut()](https://doc.rust-lang.org/std/primitive.pointer.html#method.as_mut) |
 | IV.3  | Alive(p, l) | lifetime(*p) $\ge$ l | precond | [AtomicPtr::from_ptr()](https://doc.rust-lang.org/std/sync/atomic/struct.AtomicPtr.html#method.from_ptr)  |
 | V.1  | Pinned(p, l) | $$\forall t \in 0..l, \\&(*p)_0 = p_t$$ | hazard | [Pin::new_unchecked()](https://doc.rust-lang.org/std/pin/struct.Pin.html#method.new_unchecked)  |
-| V.2  | NonVolatile(p, T, len) | $$\nexists \text{ another thread } tid, tid.\text{write}(p, p+\text{sizeof}(T)*\text{len})$$ | precond | [ptr::read()](https://doc.rust-lang.org/std/ptr/fn.read.html) |
+| V.2  | `NonVolatile::<T>(p, len)` | $$\nexists \text{ another thread } tid, tid.\text{write}(p, p+\text{sizeof}(T)*\text{len})$$ | precond | [ptr::read()](https://doc.rust-lang.org/std/ptr/fn.read.html) |
 | V.3  | Opened(fd) | $$\exists \text{openfile}() \to \text{fd} \land \nexists \text{closefile}(\text{fd})$$ | precond | [fd::from_raw_fd()](https://doc.rust-lang.org/std/os/fd/trait.FromRawFd.html#tymethod.from_raw_fd) |
-| V.4  | Trait(T, trait) | trait $\in$ traitimpl(T) | option | [ptr::read()](https://doc.rust-lang.org/std/ptr/fn.read.html)  |
+| V.4  | `Trait::<T>(trait)` | trait $\in$ traitimpl(T) | option | [ptr::read()](https://doc.rust-lang.org/std/ptr/fn.read.html)  |
 | V.5  | Unreachable | sat(cond()) = false | precondition | [intrinsics::read()](https://doc.rust-lang.org/nightly/std/intrinsics/fn.unreachable.html) |
 
 **Note**: These primitives are not yet complete. New proposals are always welcome. 
@@ -65,17 +65,17 @@ In practice, a safety property may correspond to a precondition, an optional pre
 
 | SP in Rustdoc | Compound SP | Meaning | Usage | Example API |
 |---|---|---|---|---|   
-| [Valid pointer](https://doc.rust-lang.org/nightly/std/ptr/index.html) | ValidPtr(p, T, len) | NonNull(p) && (ZST(T) \|\| len == 0 \|\| Deref(p, T, len) ) | precond | [ptr::read<T>()](https://doc.rust-lang.org/nightly/std/ptr/fn.read.html)  |
-| Dereferenceable | Deref(p, T, len) | Allocated(p, T, len, *) && InBound(p, T, len) | precond | only used to define valid pointers |
-| Valid pointer to reference conversion | Ptr2Ref(p, T) | Init(p, T, 1) && ValidPtr(p, T, 1) && Align(p, T) && Alias(p) | precond, hazard | [NonNull::as_ref()](https://doc.rust-lang.org/nightly/std/ptr/struct.NonNull.html#method.as_ref) |
-| Valid pointer to `MaybeUninit` reference | Ptr2RefUninit(p, T) | Typed(p, T) && ValidPtr(p, T, 1) && Align(p, T) && Alias(p) | precond, hazard | [NonNull::as_uninit_ref()](https://doc.rust-lang.org/nightly/std/ptr/struct.NonNull.html#method.as_uninit_ref) |
-| Layout Consistency | Layout(p, layout) | ValidNum(rem(p, layout.align), 0) && Allocated(p, u8, layout.size, heap) | precond | [GlobalAlloc::realloc()](https://doc.rust-lang.org/nightly/std/alloc/trait.GlobalAlloc.html#method.realloc) | 
+| [Valid pointer](https://doc.rust-lang.org/nightly/std/ptr/index.html) | `ValidPtr::<T>(p, len)` | NonNull(p) && (`ZST::<T>()` \|\| len == 0 \|\| `Deref::<T>(p, len)` ) | precond | [ptr::read<T>()](https://doc.rust-lang.org/nightly/std/ptr/fn.read.html)  |
+| Dereferenceable | `Deref::<T>(p, len)` | `Allocated::<T>(p, len, *)` && `InBound::<T>(p, len)` | precond | only used to define valid pointers |
+| Valid pointer to reference conversion | `Ptr2Ref::<T>(p)` | `Init::<T>(p, 1)` && `ValidPtr::<T>(p, 1)` && `Align::<T>(p)` && Alias(p) | precond, hazard | [NonNull::as_ref()](https://doc.rust-lang.org/nightly/std/ptr/struct.NonNull.html#method.as_ref) |
+| Valid pointer to `MaybeUninit` reference | `Ptr2RefUninit::<T>(p)` | `Typed::<T>(p)` && `ValidPtr::<T>(p, 1)` && `Align::<T>(p)` && Alias(p) | precond, hazard | [NonNull::as_uninit_ref()](https://doc.rust-lang.org/nightly/std/ptr/struct.NonNull.html#method.as_uninit_ref) |
+| Layout Consistency | `Layout(p, layout)` | ValidNum(rem(p, layout.align), 0) && `Allocated::<u8>(p, layout.size, heap)` | precond | [GlobalAlloc::realloc()](https://doc.rust-lang.org/nightly/std/alloc/trait.GlobalAlloc.html#method.realloc) |
 
 ### 2.3 Synonymous SPs used in Rustdoc
 
 | SP in Rustdoc | Primitive SP | 
 |---|---|
-| Non-Dangling | Allocated(p, T, len, A) |
+| Non-Dangling | `Allocated::<T>(p, len, A)` |
 
 ## 3 Safety Property Details
 
@@ -87,7 +87,7 @@ Alignment is measured in bytes. It must be at least 1 and is always a power of 2
 
 In practice, we generally require a pointer `p` of type `*T` to be aligned. This property can be formalized as:
 
-**psp I.1 Align(p, T)**: 
+**psp I.1 `Align::<T>(p)`**:
 
 $$p \\% \text{alignment}(T) = 0$$
 
@@ -96,13 +96,13 @@ Example APIs: [ptr::read()](https://doc.rust-lang.org/nightly/std/ptr/fn.read.ht
 #### 3.1.2 Size 
 The size of a value is the offset in bytes between successive elements in an array with that item type including alignment padding. It is always a multiple of its alignment (including 0), i.e., $\text{sizeof}(T) \\% \text{alignment}(T)=0$. We can represent the size-related properties as below:
 
-**psp I.2 Size(T, n)**
+**psp I.2 `Size::<T>(n)`**
 
-`Size(T, n)` requires exactly `n` bytes. The compound tag `ZST(T)` expands
-to `Size(T, 0)`, and `NonZST(T)` expands to `ValidNum(size_of(T) != 0)`.
-Use `Trait(T, Sized)` to express the Rust trait bound.
+`Size::<T>(n)` requires exactly `n` bytes. The compound tag `ZST::<T>()` expands
+to `Size::<T>(0)`, and `NonZST::<T>()` expands to `ValidNum(size_of(T) != 0)`.
+Use `Trait::<T>(Sized)` to express the Rust trait bound.
 
-The intrinsic `core::intrinsics::ptr_offset_from` requires `NonZST(T)`.
+The intrinsic `core::intrinsics::ptr_offset_from` requires `NonZST::<T>()`.
 The public [offset_from](https://doc.rust-lang.org/std/primitive.pointer.html#method.offset_from)
 method checks the size before calling the intrinsic and panics for zero-sized types.
 
@@ -115,7 +115,7 @@ mem::size_of::<MyStruct>(); // size: 4
 
 A safety property may require the type `T` has no padding. We can formulate the requirement as 
 
-**psp I.3 NoPadding(T)**:
+**psp I.3 `NoPadding::<T>()`**:
 
 $$\text{padding}(T) = 0$$
 
@@ -139,7 +139,7 @@ Example APIs: [NonNull::new_unchecked()](https://doc.rust-lang.org/std/ptr/struc
 #### 3.2.1 Allocation
 To determine whether the memory address referenced by a pointer is available for use or has been allocated by the system (either on the heap or the stack), we consider the related safety requirement: non-dangling or allocated. This means the pointer must refer to a valid memory address that has not been deallocated on the heap or remains valid on the stack. In practice, an API may require that the entire memory region of length `len` for type `T`, as pointed to by `p` of type `*mut T`, be allocated. Besides, some APIs may require the allocator to be consistent, i.e., the memory address pointed by the pointer `p` should be allocated by a specific allocator `A`.
 
-**psp II.2 Allocated(p, T, len, A)**: 
+**psp II.2 `Allocated::<T>(p, len, A)`**:
 
 $$\forall i \in 0..sizeof(T)*len, allocator(p+i) = A $$
 
@@ -151,7 +151,7 @@ Example APIs: [Arc::from_raw()](https://doc.rust-lang.org/std/sync/struct.Arc.ht
 
 Bounded access requires that the pointer access with respect to an offset stays within the bound of the same allocated object. This ensures that dereferencing the pointer yields a value (which may not yet be initialized) of the expected type T. 
 
-**psp II.3 InBound(p, T, len)**: 
+**psp II.3 `InBound::<T>(p, len)`**:
 
 $$\text{mem}(p, p+ sizeof(T) * len) \in single allocated object $$
 
@@ -203,11 +203,11 @@ $$\text{mem}(p+len, p+len+1) = \text{'}\backslash 0\text{'}$$
 Example APIs: [CStr::from_bytes_with_nul_unchecked()](https://doc.rust-lang.org/std/ffi/struct.CStr.html#method.from_bytes_with_nul_unchecked), [CStr::from_ptr()](https://doc.rust-lang.org/std/ffi/struct.CStr.html#method.from_ptr)
 
 #### 3.3.3 Initialization
-A safety property may require a range of memory pointed by a pointer `p` to be initialized. **Init(p, T, len) implies Typed(p, T, len)**. An empty range implies nothing about the first element. For each element in the range, the memory must not only be of type `T` (type invariant), but also contain bit patterns that represent valid values of `T`. In contrast, a `MaybeUninit<T>` may satisfy Typed(p, T) yet fail Init(p, T, len) because its content is not yet initialized. In other words, Init is a strictly stronger condition than Typed: Typed requires only the *type invariant*, while Init additionally requires the memory content to be *valid for T*.
+A safety property may require a range of memory pointed by a pointer `p` to be initialized. **`Init::<T>(p, len)` implies `Typed::<T>(p, len)`**. An empty range implies nothing about the first element. For each element in the range, the memory must not only be of type `T` (type invariant), but also contain bit patterns that represent valid values of `T`. In contrast, a `MaybeUninit<T>` may satisfy `Typed::<T>(p)` yet fail `Init::<T>(p, len)` because its content is not yet initialized. In other words, Init is a strictly stronger condition than Typed: Typed requires only the *type invariant*, while Init additionally requires the memory content to be *valid for T*.
 
-`Init(p, T, len)` concerns only the memory **content**. It does **not** subsume the pointer-validity primitives — non-nullness, allocation liveness, and in-boundsness are orthogonal (`NonNull`, `Allocated`, `InBound`) and must be stated separately when an operation dereferences the pointer. For example, the pointer-to-reference compound `Ptr2Ref(p, T)` (§2.2) requires `Init(p, T, 1) ∧ NonNull(p) ∧ ValidPtr(p, T, 1) ∧ Align(p, T) ∧ Alias(p)`.
+`Init::<T>(p, len)` concerns only the memory **content**. It does **not** subsume the pointer-validity primitives — non-nullness, allocation liveness, and in-boundsness are orthogonal (`NonNull`, `Allocated`, `InBound`) and must be stated separately when an operation dereferences the pointer. For example, the pointer-to-reference compound `Ptr2Ref::<T>(p)` (§2.2) requires `Init::<T>(p, 1) ∧ NonNull(p) ∧ ValidPtr::<T>(p, 1) ∧ Align::<T>(p) ∧ Alias(p)`.
 
-**psp III.4 Init(p, T, len)**:
+**psp III.4 `Init::<T>(p, len)`**:
 
 $$\forall i \in 0..len, \text{mem}(p + \text{sizeof}(T) * i, p + \text{sizeof}(T) * (i+1)) = \text{valid}(T) $$
 
@@ -227,9 +227,9 @@ Example APIs: [Option::unwrap_unchecked()](https://doc.rust-lang.org/std/option/
 
 #### 3.3.5 Typed
 
-Typed(p, T) requires that `*p` satisfies TypeInvariant(T): the allocation underlying `*p` was created as type `T` (e.g., via `into_raw` from a smart pointer, or directly as a `T` value), and has not been invalidated by type punning or reallocation as a different type. Typed does not require the memory content to be initialized as a valid `T` value (that is the role of Init). For instance, a `MaybeUninit<T>` satisfies TypeInvariant(T) and thus Typed(p, T), even though its content is uninitialized. In summary, $\text{Init} \Rightarrow \text{Typed}$ but the converse does not hold.
+`Typed::<T>(p)` requires that `*p` satisfies TypeInvariant(T): the allocation underlying `*p` was created as type `T` (e.g., via `into_raw` from a smart pointer, or directly as a `T` value), and has not been invalidated by type punning or reallocation as a different type. Typed does not require the memory content to be initialized as a valid `T` value (that is the role of Init). For instance, a `MaybeUninit<T>` satisfies TypeInvariant(T) and thus `Typed::<T>(p)`, even though its content is uninitialized. In summary, $\text{Init} \Rightarrow \text{Typed}$ but the converse does not hold.
 
-**psp III.6 Typed(p, T)**: 
+**psp III.6 `Typed::<T>(p)`**:
 
 $$*p \models \text{TypeInvariant}(T) \quad \text{i.e.} \quad \text{typeof}(*p) = T $$
 
@@ -239,7 +239,7 @@ Example APIs: [Rc::from_raw()](https://doc.rust-lang.org/beta/std/rc/struct.Rc.h
 
 #### 3.3.6 Uninit
 
-The `Uninit(T)` hazard of `mem::uninitialized::<T>()` concerns the validity of a value at the moment it is produced. It is discharged only if `T` permits uninitialized data, as `MaybeUninit<u32>` does. A later write can establish `Init` for storage but cannot retroactively validate a previously produced `u32`.
+The `Uninit::<T>()` hazard of `mem::uninitialized::<T>()` concerns the validity of a value at the moment it is produced. It is discharged only if `T` permits uninitialized data, as `MaybeUninit<u32>` does. A later write can establish `Init` for storage but cannot retroactively validate a previously produced `u32`.
 
 ### 3.4 Alias
 This category relates to the core mechanism of Rust which aims to avoid shared mutable aliases and achieve automated memory deallocation. 
@@ -290,7 +290,7 @@ Example APIs: [Pin::new_unchecked()](https://doc.rust-lang.org/std/pin/struct.Pi
 
 There are specific APIs for volatile memory access in std-lib, like [ptr::read_volatile()](https://doc.rust-lang.org/std/ptr/fn.read_volatile.html) and [ptr::write_volatile()](https://doc.rust-lang.org/std/ptr/fn.write_volatile.html). Other memory operations should require non-volatile by default.
 
-**psp V.2 NonVolatile(p, T, len)**:
+**psp V.2 `NonVolatile::<T>(p, len)`**:
 
 $$\nexists \text{another thread}\ tid,\ tid.\text{write}(p, p+sizeof(T)*len)$$
 
@@ -308,7 +308,7 @@ Example APIs: [fd::from_raw_fd()](https://doc.rust-lang.org/std/os/fd/trait.From
 
 If a parameter type `T` implements certain traits, it can guarantee safety or mitigate specific hazards
 
-**psp V.4 Trait(T, trait)**:
+**psp V.4 `Trait::<T>(trait)`**:
 
 $$trait \in \text{trait}(T) $$
 

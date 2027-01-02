@@ -2,6 +2,19 @@ use crate::compound::catalog;
 use quote::quote;
 
 #[test]
+fn pointee_default_requires_the_first_target() {
+    for params in [
+        quote!(p: Target, T: Ty = pointee(q)),
+        quote!(p: Expr, T: Ty = pointee(p)),
+        quote!(p: Target, n: Expr, T: Ty = pointee(p)),
+    ] {
+        let input = quote!(Align [(#params) => Align::check;];);
+        let error = crate::check_requests::expand(input).unwrap_err();
+        assert!(error.to_string().contains("expected pointee"), "{error}");
+    }
+}
+
+#[test]
 fn rejects_invalid_declarations() {
     for (input, diagnostic) in [
         (
@@ -17,7 +30,7 @@ fn rejects_invalid_declarations() {
             "default parameters must come last",
         ),
         (
-            quote!(A(T: Ty = 1) { Size(T, 1) }),
+            quote!(A(T: Ty = 1) { Size::<T>(1) }),
             "only Expr parameters accept integer defaults",
         ),
         (
@@ -80,7 +93,7 @@ fn concrete_types_select_rust_predicates() {
     for legacy in [
         quote!(NonEmpty(n: Expr) -> bool { n > 0 }),
         quote!(Readable(p: Ptr) -> bool { NonNull(p) }),
-        quote!(Sized(T: Ty) -> bool { Size(T, 1) }),
+        quote!(Sized(T: Ty) -> bool { Size::<T>(1) }),
         quote!(Read(p) { NonNull(p) }),
     ] {
         assert!(crate::rust_tag::expand(&tool, &legacy).unwrap().is_none());
@@ -130,15 +143,15 @@ fn receiver_and_fields_are_separate_forms() {
 fn preconditions_keep_the_tool_tag_and_lower_the_kani_predicate() {
     for (tag, check) in [
         (
-            quote!(Size([u16; 3], n)),
+            quote!(Size::<[u16; 3]>(n)),
             quote!(::safety_tags::spec::Size::check::<[u16; 3]>(n)),
         ),
         (
-            quote!(NonZST(T)),
+            quote!(NonZST::<T>()),
             quote!(::safety_tags::spec::NonZST::check::<T>()),
         ),
         (
-            quote!(ZST(())),
+            quote!(ZST::<()>()),
             quote!(::safety_tags::spec::ZST::check::<()>()),
         ),
         (
@@ -175,7 +188,7 @@ fn preconditions_keep_the_tool_tag_and_lower_the_kani_predicate() {
         ),
         (quote!(Align(p)), quote!((p).is_aligned())),
         (
-            quote!(Align(p, u32)),
+            quote!(Align::<u32>(p)),
             quote!(::safety_tags::spec::Align::check::<u32>(p)),
         ),
         (
@@ -201,8 +214,12 @@ fn preconditions_keep_the_tool_tag_and_lower_the_kani_predicate() {
 fn invalid_preconditions_cannot_disappear_silently() {
     for tag in [
         quote!(Unsupported(p)),
-        quote!(Size(T)),
-        quote!(Size(T, unsized)),
+        quote!(Null::<T>(p)),
+        quote!(Size::<T, U>(n)),
+        quote!(Align::<3>(p)),
+        quote!(Size(T, 1)),
+        quote!(Align(p, u32)),
+        quote!(Size::<T>(unsized)),
         quote!(ZST(T, 0)),
         quote!(NonZST(T, 0)),
         quote!(ValidNum()),
@@ -218,7 +235,7 @@ fn invalid_preconditions_cannot_disappear_silently() {
         quote!(Align()),
         quote!(NonNull(p, q)),
         quote!(Null(p, q)),
-        quote!(Align(p, u32, n)),
+        quote!(Align::<u32>(p, n)),
     ] {
         assert!(crate::requires::expand(tag, quote!()).is_err());
     }

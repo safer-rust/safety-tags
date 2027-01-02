@@ -7,7 +7,7 @@ fn both_paths_resolve_inline_predicates_and_optional_arguments() {
             Readable(p: Ptr, T: Ty?, n: Expr = 1) -> bool {
                 let a = p.addr();
                 let aligned = a % align_of(T) == 0;
-                a != 0 && (size_of(T) == 0 || aligned) && Init(p, T, n)
+                a != 0 && (size_of(T) == 0 || aligned) && Init::<T>(p, n)
             }
             Small(n) { n <= 8 }
         }

@@ -50,7 +50,7 @@ RAPx and Kani. The [RAPx example](demo/address.rs) uses both tags on the
 same function.
 
 ```rust,ignore
-#[safety_tags::requires(Align(p, u32))]
+#[safety_tags::requires(Align::<u32>(p))]
 #[safety_tags::requires(NonNull(p))]
 pub unsafe fn word_address(p: *const u8) -> usize {
     p.addr()
@@ -60,8 +60,8 @@ pub unsafe fn word_address(p: *const u8) -> usize {
 The macro accepts one condition per attribute. `Align(p)` uses the pointer's
 pointee type. `Null(p)` and `NonNull(p)` inspect only the data pointer.
 
-`Size(T, bytes)` compares the type size with a `usize` expression. `ZST(T)`
-means `Size(T, 0)`. `NonZST(T)` requires a nonzero byte count. All three
+`Size::<T>(bytes)` compares the type size with a `usize` expression. `ZST::<T>()`
+means `Size::<T>(0)`. `NonZST::<T>()` requires a nonzero byte count. All three
 checks require a statically sized type in Kani. A type such as `()` implements
 Rust's `Sized` but fails `NonZST`.
 
@@ -87,8 +87,8 @@ See the [demo](demo/README.md) for commands and harnesses.
 ## Checking a known tag
 
 Use `Align::check::<u32>(p)` for a concrete pointer. For an IR property,
-`Align::from_property(&property)` binds the operands and
-the verifier resolves the address and alignment for `Align::check_address(address, alignment)`.
+`Align::from_property(&property)` binds the pointer operand to `args.p` and the
+requested type to `args.t`. The verifier resolves both before checking alignment.
 See the [reference](docs/reference.md#checking-a-property) for dynamic dispatch
 and overloaded tags.
 
@@ -97,8 +97,8 @@ and overloaded tags.
 Version 0.12.6 changes the public checking API. Keep using `Tag::from_property`
 to bind operands. For implemented tags, replace `check_bound` calls with the
 [listed predicate](docs/reference.md#checks-by-declaration) on resolved values.
-For example, replace `NonNull::check_bound(&args, address)` with
-`address(args.p).map(NonNull::check_address)`. Propagate missing evidence as
+For example, replace `NonNull::check_bound(&args, ...)` with
+`pointer(args.p).map(NonNull::check)`. Propagate missing evidence as
 `None`. When a concrete verdict is needed in a solver, convert it to the
 solver's boolean type after checking the evidence.
 
@@ -123,14 +123,15 @@ Use `PropertyKind::Writable`.
 
 A verifier using `bind::Signature::call` can infer the pointee type for
 `Align`, `Allocated`, `InBound`, `Init`, `Typed`, `Writable`, `Deref`, `ValidPtr`, `Ptr2Ref`, `Ptr2RefUninit` and `Drop`.
-For a parameter `p: *const u32`, `Align(p)` means `Align(p, u32)`.
-Use `Allocated(p, _, n)` to supply a count while inferring the element type.
-An explicit type takes precedence, so `Align(p, u64)` requests the alignment
+For a parameter `p: *const u32`, `Align(p)` means `Align::<u32>(p)`.
+Use `Allocated(p, n)` to supply a count while inferring the element type.
+An explicit type takes precedence, so `Align::<u64>(p)` requests the alignment
 of `u64`. If the host cannot determine the pointee, binding fails.
-The two-argument slice form `InBound(slice, index)` retains its usual meaning.
+Use `InBound::<_>(p, n)` for a pointer with an inferred element type.
+`InBound(slice, index)` selects a slice element or range.
 
 With a raw pointer in Rust, use `safety_tags::spec::Align::check::<u64>(p)`
-to check `Align(p, u64)` even when `p` points to another type.
+to check `Align::<u64>(p)` even when `p` points to another type.
 
 ## Loop alternatives
 

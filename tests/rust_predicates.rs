@@ -53,11 +53,7 @@ fn type_size_matches_the_exact_byte_count() {
 }
 
 #[test]
-fn address_and_layout_checks_preserve_unknowns() {
-    assert_eq!(Align::check_address(8, 0), None);
-    assert_eq!(Align::check_address(9, 4), Some(false));
-    assert_eq!(Align::check_address(8, 4), Some(true));
-    assert!(NonNull::check_address(u64::MAX) && Null::check_address(0));
+fn layout_checks_preserve_unknowns() {
     assert!(Size::check_bytes(0, 0));
     assert!(Unwrap::check(-1, -1));
     assert_eq!(spec::Uninit::check(Ok::<_, ()>(false)), Some(false));
@@ -270,9 +266,16 @@ fn structural_checks_resolve_the_declared_type_and_exclusions() {
 
 #[test]
 fn bound_scalar_checks_receive_the_declared_operands() {
-    let address = |p: &Arg| match p.expr()? {
+    #[repr(align(4))]
+    struct Aligned;
+    let scalar = |p: &Arg| match p.expr()? {
         ContractExpr::Const(v) => u64::try_from(*v).ok(),
         _ => None,
+    };
+    let pointer = |p: &Arg| {
+        Some(std::ptr::without_provenance::<u8>(
+            usize::try_from(scalar(p)?).ok()?,
+        ))
     };
     for (kind, args, expected) in [
         (PropertyKind::Align, vec![n(6), Arg::Ty(4)], false),
@@ -287,13 +290,11 @@ fn bound_scalar_checks_receive_the_declared_operands() {
     ] {
         let property = Prop::new_atom(kind, args);
         let verdict = match CheckRequest::from_property(&property).unwrap() {
-            CheckRequest::Align(a) => {
-                address(a.p).and_then(|p| Align::check_address(p, a.t.into()))
-            }
-            CheckRequest::Null(a) => address(a.p).map(Null::check_address),
-            CheckRequest::NonNull(a) => address(a.p).map(NonNull::check_address),
+            CheckRequest::Align(a) if a.t == 4 => pointer(a.p).map(Align::check::<Aligned>),
+            CheckRequest::Null(a) => pointer(a.p).map(Null::check),
+            CheckRequest::NonNull(a) => pointer(a.p).map(NonNull::check),
             CheckRequest::Unwrap(a) if a.variant == "Custom" => {
-                address(a.value).map(|v| Unwrap::check(v.into(), 5))
+                scalar(a.value).map(|v| Unwrap::check(v.into(), 5))
             }
             CheckRequest::Unreachable(_) => Some(spec::Unreachable::check()),
             _ => panic!("unexpected form"),

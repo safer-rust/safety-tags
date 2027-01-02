@@ -4,7 +4,7 @@ pub mod numeric;
 
 use quote::ToTokens;
 use syn::visit_mut::{self, VisitMut};
-use syn::{Expr, Ident, Lit, Token, ext::IdentExt, parse::ParseStream};
+use syn::{Expr, Ident, Lit, Token, Type, ext::IdentExt, parse::ParseStream};
 
 /// Tool namespaces accepted by contract parsers and predicate declarations.
 pub fn is_contract_tool(name: &Ident) -> bool {
@@ -517,17 +517,121 @@ pub fn inline_comparison(expr: &Expr) -> syn::Result<Option<(Head, Vec<Expr>)>> 
     )))
 }
 
+/// Convert a parsed argument `Type` back into the `Expr` form expected by the
+/// property builder: plain paths stay `Expr::Path`, everything else (generics,
+/// arrays, tuples, references) becomes `Expr::Verbatim`.
+fn type_to_arg_expr(ty: Type) -> Expr {
+    if let Type::Infer(infer) = ty {
+        return Expr::Infer(syn::ExprInfer {
+            attrs: vec![],
+            underscore_token: infer.underscore_token,
+        });
+    }
+    if let Type::Path(type_path) = &ty
+        && type_path.qself.is_none()
+        && type_path
+            .path
+            .segments
+            .iter()
+            .all(|s| matches!(s.arguments, syn::PathArguments::None))
+    {
+        return Expr::Path(syn::ExprPath {
+            attrs: Vec::new(),
+            qself: None,
+            path: type_path.path.clone(),
+        });
+    }
+    Expr::Verbatim(ty.to_token_stream())
+}
+
+/// Insert explicit Rust type arguments at their positions in the contract IR.
+/// Both the proc macro and the runtime loader need this before binding names.
+pub fn lower_types(segment: &syn::PathSegment, args: &mut Vec<Expr>) -> syn::Result<()> {
+    let name = segment.ident.to_string();
+    let (start, count, values) = match name.as_str() {
+        "ValidTransmute" | "SubsliceTransmute" => (0, 2, 0..=0),
+        "ZST" | "NonZST" | "AtomicUpdate" | "NoInternalMut" | "NoPadding" | "NoRawPtr"
+        | "RefSend" | "UniInternalMut" | "Uninit" => (0, 1, 0..=0),
+        "Size" | "Trait" | "TamedRawPtr" => (0, 1, 1..=1),
+        "ContainNoType" => (0, 1, 1..=usize::MAX),
+        "Align" | "PtrFrom" | "Ptr2Ref" | "Ptr2RefUninit" | "Drop" => (1, 1, 1..=1),
+        "Allocated" => (1, 1, 1..=3),
+        "ValidString" | "ZstAwareInit" | "ZstAwareInBound" => (1, 1, 2..=2),
+        "InBound" | "Init" | "Typed" | "Writable" | "Owning" | "NonVolatile" | "Deref"
+        | "ValidPtr" => (1, 1, 1..=2),
+        "NonOverlap" => (2, 1, 2..=3),
+        _ if segment.arguments.is_none() => return Ok(()),
+        _ => {
+            return Err(syn::Error::new_spanned(
+                segment,
+                "unexpected type arguments",
+            ));
+        }
+    };
+    let syn::PathArguments::AngleBracketed(generics) = &segment.arguments else {
+        // Only pointer forms with a count and no competing value overload
+        // can insert an inferred type before the second value.
+        match (name.as_str(), args.len()) {
+            ("Allocated" | "Typed" | "Init" | "Deref" | "ValidPtr", 2) => {
+                args.insert(1, syn::parse_quote!(_))
+            }
+            (
+                "Allocated" | "Typed" | "Init" | "Deref" | "ValidPtr" | "Ptr2Ref" | "Ptr2RefUninit"
+                | "Drop" | "Owning" | "ValidString" | "NonVolatile",
+                1,
+            )
+            | ("InBound" | "Writable" | "NonOverlap" | "Align", 1..=2) => {}
+            _ => {
+                return Err(syn::Error::new_spanned(
+                    segment,
+                    format!("expected {name}::<...>(...)"),
+                ));
+            }
+        }
+        return Ok(());
+    };
+    if generics.colon2_token.is_none()
+        || generics.args.len() != count
+        || !values.contains(&args.len())
+    {
+        return Err(syn::Error::new_spanned(
+            segment,
+            format!("expected {name} with {count} type argument(s) and {values:?} value arguments"),
+        ));
+    }
+    for (i, arg) in generics.args.iter().enumerate() {
+        let syn::GenericArgument::Type(ty) = arg else {
+            return Err(syn::Error::new_spanned(arg, "expected a type"));
+        };
+        args.insert(start + i, type_to_arg_expr(ty.clone()));
+    }
+    Ok(())
+}
+
+pub fn tag_call(call: &syn::ExprCall) -> syn::Result<&syn::PathSegment> {
+    if let Expr::Path(path) = unparen(&call.func)
+        && path.qself.is_none()
+        && path.path.segments.len() == 1
+    {
+        return Ok(&path.path.segments[0]);
+    }
+    Err(syn::Error::new_spanned(&call.func, "expected a tag name"))
+}
+
 /// Resolve a predicate inside an expression group such as `any(...)`.
-/// Type arguments of a top-level tag are handled by the type-aware parser.
 pub fn predicate_parts(expr: &Expr) -> syn::Result<(Head, Vec<Expr>)> {
     reject_bare_operation(expr)?;
     if let Some(property) = inline_comparison(expr)? {
         return Ok(property);
     }
-    let (name, call) =
-        call(expr).ok_or_else(|| syn::Error::new_spanned(expr, "expected a tag or comparison"))?;
-    Ok((
-        Head::Tag(name.to_string()),
-        call.args.iter().cloned().collect(),
-    ))
+    let Expr::Call(call) = unparen(expr) else {
+        return Err(syn::Error::new_spanned(
+            expr,
+            "expected a tag or comparison",
+        ));
+    };
+    let segment = tag_call(call)?;
+    let mut args = call.args.iter().cloned().collect();
+    lower_types(segment, &mut args)?;
+    Ok((Head::Tag(segment.ident.to_string()), args))
 }

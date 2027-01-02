@@ -1,5 +1,23 @@
 //! Format properties after the host has resolved names for the operands.
 use super::*;
+/// Render the source-level call while keeping positional operands in the IR.
+fn typed_call(name: &str, args: &[String], is_type: impl Fn(usize) -> bool) -> String {
+    let mut types = Vec::new();
+    let mut values = Vec::new();
+    for (i, arg) in args.iter().enumerate() {
+        if is_type(i) {
+            types.push(arg.as_str());
+        } else {
+            values.push(arg.as_str());
+        }
+    }
+    if types.is_empty() {
+        format!("{name}({})", values.join(", "))
+    } else {
+        format!("{name}::<{}>({})", types.join(", "), values.join(", "))
+    }
+}
+
 impl<T, D> NumericPredicate<T, D> {
     pub fn display_with(&self, operand: impl Fn(&ContractExpr<T, D>) -> String) -> String {
         format!("{} {} {}", operand(&self.lhs), self.op, operand(&self.rhs))
@@ -30,7 +48,12 @@ impl<T: Copy, D: Copy, R: Copy> Property<T, D, R> {
                 format!("{kind:?}({array}[..{prefix}], {length})")
             }
             (_, []) => format!("{kind:?}"),
-            _ => format!("{kind:?}({})", args.join(", ")),
+            (PropertyKind::SubsliceTransmute, [src, dst]) => {
+                format!("SubsliceTransmute::<[{src}], [{dst}]>()")
+            }
+            _ => typed_call(&format!("{kind:?}"), args, |i| {
+                matches!(self.args().get(i), Some(PropertyArg::Ty(_)))
+            }),
         }
     }
 
@@ -220,7 +243,11 @@ impl<T: Copy + Display, D: Copy, R: Copy + Display> Property<T, D, R> {
     }
     pub fn display_for_report(&self, names: &impl Names<D>) -> String {
         if let Some(origin) = self.origin() {
-            return format!("{}({})", origin.name, origin.args.join(", "));
+            let spec = crate::bind::expand::Registry::builtins().lookup(&origin.name);
+            return typed_call(&origin.name, &origin.args, |i| {
+                spec.and_then(|s| s.param_tys.get(i))
+                    .is_some_and(|role| role == "Ty")
+            });
         }
         self.format_call(&self.rendered_args(names))
     }
@@ -239,9 +266,6 @@ impl<T: Copy + Display, D: Copy, R: Copy + Display> Property<T, D, R> {
             Self::Atom(atom) => {
                 let args = self.rendered_args(names);
                 let call = match (atom.kind, args.as_slice()) {
-                    (PropertyKind::SubsliceTransmute, [src, dst]) => {
-                        format!("SubsliceTransmute([{src}], [{dst}])")
-                    }
                     (PropertyKind::Alive, [ptr, lt, n]) => {
                         format!("Alive({ptr}, '{}, {n})", lt.trim_start_matches('\''))
                     }
