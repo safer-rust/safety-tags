@@ -130,6 +130,8 @@ selects the method for the operation after binding the operands.
 ```rust,ignore
 Alias(p: Target): Hazard => [
     Alias::check_borrow,
+    Alias::check_access,
+    Alias::check_accesses,
     Alias::check_read,
     Alias::check_copy,
     Alias::check_ownership_transfer,
@@ -467,6 +469,8 @@ argument selects the required alignment independently of the pointer type.
 | Declaration | Method | Required inputs |
 | --- | --- | --- |
 | `Alias(p)` | `Alias::check_borrow` | New reference and one live reference |
+| `Alias(p)` | `Alias::check_access` | One later access while the view is live |
+| `Alias(p)` | `Alias::check_accesses` | All later accesses to a view |
 | `Alias(p)` | `Alias::check_read` | Read from the source, as in `ptr::read` |
 | `Alias(p)` | `Alias::check_copy` | Memory copy from the source, as in `ptr::copy` |
 | `Alias(p)` | `Alias::check_ownership_transfer` | Ownership transfer, as in `Box::from_raw` |
@@ -845,8 +849,13 @@ evidence only for the same forward byte range.
   An incompatible pair with feasible overlap yields `Conflict`.
   Insufficient evidence yields `Unknown`.
   A conflict takes precedence over an unknown result for another pair.
-  The verifier must also check for conflicting accesses while the new reference
-  is live. If it cannot identify the operation or establish that the required
+  For later accesses, explore the continuations of the borrow first. Record
+  each independent raw read, write, storage invalidation or unrestricted
+  escape as an `AccessEvent` with a path and liveness guard and an overlap
+  predicate. Exclude accesses authorized by the view. Pass the events for
+  one view to `Alias::check_accesses`. Shared views allow reads. For each
+  incompatible event the condition is `!(guard && overlaps)`. Solve the
+  negated conjunction under the path constraints at the borrow. If it cannot identify the operation or establish that the required
   checks are complete, report `Unknown` unless a conflict is already known.
   For a read, call `Alias::check_read(is_copy, effect)`. When the pointee
   implements `Copy`, pass `ReadEffect::Unknown` to skip tracing the result.

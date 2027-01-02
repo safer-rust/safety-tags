@@ -1,4 +1,6 @@
 use super::Alias;
+use crate::formula::Logic;
+use std::ops::Not;
 
 /// Verdict for an aliasing hazard.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -13,6 +15,27 @@ pub enum AliasResult {
 pub enum Access {
     Shared,
     Exclusive,
+}
+
+/// An operation through an independent alias while a view is live.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AccessKind {
+    Read,
+    Write,
+    /// An operation that may invalidate the backing storage.
+    Invalidate,
+    /// The original pointer escapes to a call with unrestricted access.
+    Escape,
+}
+
+/// One observation from exploration. Both predicates can be symbolic.
+#[derive(Clone, Debug)]
+pub struct AccessEvent<B> {
+    pub kind: AccessKind,
+    /// Path condition under which the access occurs while the view is live.
+    pub guard: B,
+    /// The access affects the borrowed bytes or their backing storage.
+    pub overlaps: B,
 }
 
 /// How the new borrow relates to an existing exclusive borrow.
@@ -80,6 +103,33 @@ impl Alias {
         } else {
             AliasResult::Unknown
         }
+    }
+
+    /// Safety condition for one later access through an independent alias.
+    pub fn check_access<D: Logic>(logic: &D, view: Access, event: AccessEvent<D::Bool>) -> D::Bool
+    where
+        D::Bool: Not<Output = D::Bool>,
+    {
+        if view == Access::Shared && event.kind == AccessKind::Read {
+            return logic.truth();
+        }
+        !(event.guard & event.overlaps)
+    }
+
+    /// Conjoin the conditions for all later accesses to one view. The host
+    /// checks the negation under its path constraints. An incomplete trace
+    /// can establish a conflict but cannot establish safety.
+    pub fn check_accesses<D: Logic>(
+        logic: &D,
+        view: Access,
+        events: impl IntoIterator<Item = AccessEvent<D::Bool>>,
+    ) -> D::Bool
+    where
+        D::Bool: Not<Output = D::Bool>,
+    {
+        events.into_iter().fold(logic.truth(), |safe, event| {
+            safe & Self::check_access(logic, view, event)
+        })
     }
 
     // Ownership duplication and transfer

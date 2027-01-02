@@ -47,7 +47,9 @@ mod valid_transmute;
 mod write_access;
 
 pub use crate::logic::Contains;
-pub use alias::{Access, AliasResult, BorrowRelation, ReadEffect, TransferEffect};
+pub use alias::{
+    Access, AccessEvent, AccessKind, AliasResult, BorrowRelation, ReadEffect, TransferEffect,
+};
 pub use alive::{AliveLifetimeEvidence, AliveStorageEvidence, StorageEvidence};
 pub use allocated::AllocatedEvidence;
 pub use helpers::EvidenceBool;
@@ -81,6 +83,8 @@ define_properties! {
     /// For a new borrow, compare each live reference and track later conflicting accesses.
     Alias(p: Target): Hazard => [
         Alias::check_borrow,
+        Alias::check_access,
+        Alias::check_accesses,
         Alias::check_read,
         Alias::check_copy,
         Alias::check_ownership_transfer,
