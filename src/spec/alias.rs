@@ -9,13 +9,22 @@ pub enum Access {
     Exclusive,
 }
 
+impl Access {
+    /// Whether these access modes can coexist on the same bytes.
+    pub fn compatible_with(self, other: Self) -> bool {
+        self == Self::Shared && other == Self::Shared
+    }
+}
+
 /// Permissions and live aliases just before the first event.
 #[derive(Clone, Debug)]
 pub struct AliasState<B> {
     /// Access the pointer inherits from its source references before the first event.
     pub pointer_access: Option<Access>,
-    /// Other live aliases that may constrain the requested access.
-    pub other_aliases: Vec<LiveAlias<B>>,
+    /// Each pair gives the access mode and the condition under which the
+    /// alias is live, overlaps the target and has no special exemption.
+    /// Track missing overlap evidence separately for incompatible pairs.
+    pub other_aliases: Vec<(Access, B)>,
 }
 
 impl<B> Default for AliasState<B> {
@@ -25,20 +34,6 @@ impl<B> Default for AliasState<B> {
             other_aliases: Vec::new(),
         }
     }
-}
-
-/// A live alias subject to the ordinary access compatibility rules.
-/// The host excludes accesses permitted by its memory model and tracks
-/// unresolved exceptions separately.
-#[derive(Clone, Debug)]
-pub struct LiveAlias<B> {
-    pub access: Access,
-    /// Condition under which this alias participates in the check.
-    pub guard: B,
-    /// Whether this alias and the new borrow share any bytes.
-    /// Use [`Alias::ranges_overlap`] for concrete byte ranges and `None`
-    /// when the bounds are unknown.
-    pub memory_overlap: Option<B>,
 }
 
 /// A literal or a single host predicate. Only literals need conversion.
@@ -93,30 +88,36 @@ pub struct AliasConstraints<B> {
 /// observations after a duplicate must belong to one execution path.
 #[derive(Clone, Debug)]
 pub enum AccessEvent<B> {
-    /// Use exclusive access for ownership reconstruction.
+    // Checkpoint operations (exactly one, first).
+    /// Create a shared or exclusive view, including exclusive ownership reconstruction.
     Borrow(Access),
+    /// Manually drop the target before tracking subsequent uses.
     Drop,
-    /// Bitwise duplication by `ptr::read` (one element) or `ptr::copy`.
-    Duplicate {
-        is_copy: bool,
-        count: Option<u64>,
-    },
+    /// Duplicate a value with `ptr::read` (one element) or `ptr::copy`.
+    Duplicate { is_copy: bool, count: Option<u64> },
 
+    // Conditional memory accesses after Borrow or Drop.
+    /// Read the target through an independent access path.
     Read(B),
+    /// Write to the target without establishing full reinitialization.
     Write(B),
-    /// Replace the entire dropped value without reading its old contents.
+    /// Replace the entire target without reading its old value.
     Reinitialize(B),
-    /// An operation that may invalidate the backing storage.
+    /// Perform an operation that may invalidate the backing storage.
     Invalidate(B),
-    /// The original pointer escapes to a call with unrestricted access.
+    /// Pass the original pointer to a call with unrestricted access.
     Escape(B),
 
+    // Ownership observations after Duplicate, confined to one path.
     /// The duplicated value stays local to this function.
     ResultLocal,
+    /// The duplicated value flows to the function's return value.
     ResultReturned,
     /// The original owner relinquishes the value without dropping it.
     SourceAbandoned,
+    /// The original value is dropped on this path.
     SourceDropped,
+    /// The duplicated value is dropped on this path.
     ResultDropped,
 }
 
@@ -162,13 +163,9 @@ impl Alias {
             if access == Access::Exclusive && state.pointer_access == Some(Access::Shared) {
                 conflict = Constant(true);
             }
-            for alias in state.other_aliases {
-                if access == Access::Shared && alias.access == Access::Shared {
-                    continue;
-                }
-                match alias.memory_overlap {
-                    Some(overlap) => conflict = conflict.or(Predicate(alias.guard & overlap)),
-                    None => unknown = unknown.or(Predicate(alias.guard)),
+            for (other, condition) in state.other_aliases {
+                if !access.compatible_with(other) {
+                    conflict = conflict.or(Predicate(condition));
                 }
             }
         }

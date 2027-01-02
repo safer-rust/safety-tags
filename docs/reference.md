@@ -833,15 +833,11 @@ evidence only for the same forward byte range.
   live already conflicts, even without any later access.
 
   ```rust
-  use safety_tags::spec::{Access, AccessEvent, Alias, AliasState, LiveAlias};
+  use safety_tags::spec::{Access, AccessEvent, Alias, AliasState};
 
   let state = AliasState {
       pointer_access: Some(Access::Exclusive),
-      other_aliases: vec![LiveAlias {
-          access: Access::Shared,
-          guard: true,
-          memory_overlap: Some(Alias::ranges_overlap(0, 4, 2, 4)),
-      }],
+      other_aliases: vec![(Access::Shared, Alias::ranges_overlap(0, 4, 2, 4))],
   };
   let events = [AccessEvent::Borrow(Access::Exclusive)];
   let result = Alias::check(state, events);
@@ -853,19 +849,17 @@ evidence only for the same forward byte range.
   `None` when no source reference applies. The host marks missing evidence
   separately, including an escape without a delegated caller obligation.
 
-  Each `LiveAlias` records an existing access. Set `guard` to the condition
-  under which the ordinary compatibility rules apply. For an unconditional
-  access use `true`. Set `memory_overlap` to the byte overlap predicate.
-  In the example, `[0, 4)` and `[2, 6)` share two bytes. The helper takes
-  a start and a byte length for each range. For symbolic ranges, negate
-  `NonOverlap::check_regions`. Use `None` when bounds are missing.
-  Two shared accesses are compatible. For other pairs, an active guard and overlapping bytes imply a conflict.
+  Each entry in `other_aliases` is an `(access, condition)` pair. Use
+  `is_live && overlaps && !exempt` as the condition, or `true` for an
+  unconditional overlapping access with no special exemption. In the
+  example, `[0, 4)` and `[2, 6)` share two bytes. For symbolic ranges,
+  negate `NonOverlap::check_regions`.
 
-  The host excludes accesses permitted by its memory model. For a known
-  exception predicate, use `is_live && !exception` as the guard. If the host
-  cannot decide whether an exception applies, it tracks the affected paths
-  separately and combines them with `unknown` before solving. A confirmed
-  conflict still takes priority.
+  When overlap is unknown, use `requested.compatible_with(other)` to
+  skip compatible pairs. For an incompatible pair, the host adds the
+  paths where the alias is live and potentially nonexempt to its unresolved
+  conditions. Combine those conditions with `unknown` before solving.
+  Confirmed conflicts take priority.
 
   Append `Read`, `Write`, `Reinitialize`, `Invalidate` or `Escape` for
   independent operations. Pass the condition under which the operation

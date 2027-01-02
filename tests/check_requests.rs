@@ -984,19 +984,10 @@ fn a_read_requires_evidence_about_the_source_and_result() {
     assert_eq!(check(vec![]), UNKNOWN);
 }
 
-fn borrow(
-    current: spec::Access,
-    access: spec::Access,
-    memory_overlap: Option<bool>,
-    guard: bool,
-) -> (bool, bool) {
+fn borrow(current: spec::Access, access: spec::Access, condition: bool) -> (bool, bool) {
     let state = spec::AliasState {
         pointer_access: None,
-        other_aliases: vec![spec::LiveAlias {
-            access,
-            guard,
-            memory_overlap,
-        }],
+        other_aliases: vec![(access, condition)],
     };
     outcome(spec::Alias::check(
         state,
@@ -1005,18 +996,18 @@ fn borrow(
 }
 
 #[test]
-fn shared_views_need_no_overlap_evidence() {
+fn overlapping_shared_views_are_compatible() {
     use spec::Access::Shared;
-    assert_eq!(borrow(Shared, Shared, None, true), NO_CONFLICT);
+    assert_eq!(borrow(Shared, Shared, true), NO_CONFLICT);
 }
 
 #[test]
 fn disjoint_views_do_not_conflict() {
     use spec::Access::{Exclusive, Shared};
-    let memory_overlap = Some(spec::Alias::ranges_overlap(0, 4, 4, 4));
+    let overlap = spec::Alias::ranges_overlap(0, 4, 4, 4);
     for view in [Shared, Exclusive] {
         for access in [Shared, Exclusive] {
-            assert_eq!(borrow(view, access, memory_overlap, true), NO_CONFLICT);
+            assert_eq!(borrow(view, access, overlap), NO_CONFLICT);
         }
     }
 }
@@ -1024,25 +1015,16 @@ fn disjoint_views_do_not_conflict() {
 #[test]
 fn exclusive_access_over_a_shared_view_depends_on_overlap() {
     use spec::Access::{Exclusive, Shared};
-    assert_eq!(borrow(Exclusive, Shared, Some(true), true), CONFLICT);
-    assert_eq!(borrow(Exclusive, Shared, None, true), UNKNOWN);
+    assert_eq!(borrow(Exclusive, Shared, true), CONFLICT);
+    assert_eq!(borrow(Exclusive, Shared, false), NO_CONFLICT);
 }
 
 #[test]
 fn only_active_exclusive_aliases_constrain_a_view() {
     use spec::Access::{Exclusive, Shared};
     for view in [Shared, Exclusive] {
-        for memory_overlap in [Some(true), None] {
-            assert_eq!(
-                borrow(view, Exclusive, memory_overlap, true),
-                if memory_overlap.is_some() {
-                    CONFLICT
-                } else {
-                    UNKNOWN
-                }
-            );
-            assert_eq!(borrow(view, Exclusive, memory_overlap, false), NO_CONFLICT);
-        }
+        assert_eq!(borrow(view, Exclusive, true), CONFLICT);
+        assert_eq!(borrow(view, Exclusive, false), NO_CONFLICT);
     }
 }
 
