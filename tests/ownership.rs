@@ -1,54 +1,24 @@
 use safety_tags::ownership::*;
-use safety_tags::spec::{Alive, AliveLifetime, AliveState, AliveStorage, Owning, PtrFrom};
-
-fn lifetime(outlives: Option<bool>) -> AliveLifetime {
-    AliveLifetime {
-        required_static: false,
-        outlives,
-    }
-}
+use safety_tags::spec::{Alive, Owning, PtrFrom};
 
 #[test]
-fn lifetime_failure_takes_priority_over_missing_evidence() {
-    let state = AliveState {
-        storage: AliveStorage::Live,
-        ..Default::default()
-    };
-    let unknown = lifetime(None);
-    let failed = lifetime(Some(false));
-    assert_eq!(Alive::check(state, [unknown, failed]), Some(false));
-    assert_eq!(Alive::check(state, [failed, unknown]), Some(false));
+fn known_failure_overrides_missing_evidence_for_nonempty_storage() {
+    assert_eq!(Alive::check(None, Some(false), Some(false)), Some(false));
+    assert_eq!(Alive::check(Some(false), None, Some(false)), Some(false));
 }
 
 #[test]
 fn current_liveness_requires_storage_evidence() {
-    let check = |dangling, storage| {
-        Alive::check(
-            AliveState {
-                dangling,
-                storage,
-                ..Default::default()
-            },
-            [],
-        )
-    };
-    assert_eq!(check(false, AliveStorage::Unknown), None);
-    assert_eq!(check(true, AliveStorage::Unknown), Some(false));
-    assert_eq!(check(true, AliveStorage::Live), Some(false));
-    assert_eq!(check(false, AliveStorage::Dead), Some(false));
-    assert_eq!(check(false, AliveStorage::Live), Some(true));
+    for live in [None, Some(false), Some(true)] {
+        assert_eq!(Alive::check(live, Some(true), Some(false)), live);
+    }
 }
 
 #[test]
 fn explicit_lifetime_needs_source_evidence() {
-    let state = AliveState {
-        storage: AliveStorage::Live,
-        ..Default::default()
-    };
-    assert_eq!(Alive::check(state, []), Some(true));
-    assert_eq!(Alive::check(state, [lifetime(None)]), None);
-    assert_eq!(Alive::check(state, [lifetime(Some(false))]), Some(false));
-    assert_eq!(Alive::check(state, [lifetime(Some(true))]), Some(true));
+    for outlives in [None, Some(false), Some(true)] {
+        assert_eq!(Alive::check(Some(true), outlives, Some(false)), outlives);
+    }
 }
 
 #[test]
@@ -161,39 +131,12 @@ fn transfer_requires_the_same_owner_and_root() {
 }
 
 #[test]
-fn lifetime_evidence_distinguishes_unknown_from_failure() {
-    let storage = |storage| AliveState {
-        storage,
-        ..Default::default()
-    };
-    let heap = |local_owner| {
-        Alive::check(
-            storage(AliveStorage::Heap {
-                base_non_null: Some(true),
-                local_owner,
-            }),
-            [AliveLifetime {
-                required_static: true,
-                outlives: None,
-            }],
-        )
-    };
-    assert_eq!(heap(true), Some(false));
-    assert_eq!(heap(false), None);
-    let external = |live_reference, live_owner, known_origin| {
-        Alive::check(
-            storage(AliveStorage::External {
-                live_reference,
-                live_owner,
-                known_origin,
-            }),
-            [],
-        )
-    };
-    assert_eq!(external(false, false, false), None);
-    assert_eq!(external(false, false, true), Some(false));
-    assert_eq!(external(true, false, false), Some(true));
-    assert_eq!(external(false, true, false), Some(true));
+fn empty_range_needs_no_evidence() {
+    assert_eq!(Alive::check(None, None, Some(true)), Some(true));
+    assert_eq!(
+        Alive::check(Some(false), Some(false), Some(true)),
+        Some(true)
+    );
 }
 
 #[test]
@@ -206,18 +149,10 @@ fn resource_identity_does_not_prove_temporal_properties() {
 }
 
 #[test]
-fn returned_reference_requires_source_evidence_for_a_required_region() {
-    let state = AliveState {
-        storage: AliveStorage::Live,
-        ..Default::default()
-    };
-    let declared = lifetime(Some(true));
-    for outlives in [None, Some(false), Some(true)] {
-        assert_eq!(
-            Alive::check(state, [declared, lifetime(outlives)]),
-            outlives
-        );
-    }
+fn unresolved_count_can_prevent_a_definite_failure() {
+    assert_eq!(Alive::check(Some(false), Some(true), None), None);
+    assert_eq!(Alive::check(Some(true), Some(false), None), None);
+    assert_eq!(Alive::check(Some(true), Some(true), None), Some(true));
 }
 
 #[test]

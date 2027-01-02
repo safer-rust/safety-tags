@@ -471,8 +471,8 @@ fn ownership_forms_validate_arity_and_lifetime_names() {
     assert_eq!(select("Alias(p)"), Ok(&[Target][..]));
     assert_eq!(select("Alive(p)"), Ok(&[Target][..]));
     assert_eq!(
-        select("Alive::<'a>(p, len)"),
-        Ok(&[Target, Lifetime, Expr][..])
+        select("Alive::<'a, T>(p, len)"),
+        Ok(&[Target, Lifetime, Ty, Expr][..])
     );
     for body in ["Alive::<'a>(p)", "Alive::<'static>(p)"] {
         assert_eq!(select(body), Ok(&[Target, Lifetime][..]));

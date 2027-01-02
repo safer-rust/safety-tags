@@ -41,11 +41,11 @@ impl<T: Copy, D: Copy, R: Copy> Property<T, D, R> {
                 } else {
                     lt.trim_start_matches('\'')
                 };
-                let values = std::iter::once(ptr)
-                    .chain(rest)
-                    .map(String::as_str)
-                    .collect::<Vec<_>>();
-                format!("{kind:?}::<'{lifetime}>({})", values.join(", "))
+                if let [ty, count] = rest {
+                    format!("{kind:?}::<'{lifetime}, {ty}>({ptr}, {count})")
+                } else {
+                    format!("{kind:?}::<'{lifetime}>({ptr})")
+                }
             }
             (PropertyKind::Trait, [ty, bound]) => format!("{ty}: {bound}"),
             (PropertyKind::LoopEntryRangeEq, [dst, src, start, end]) => {

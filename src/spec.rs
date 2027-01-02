@@ -48,7 +48,6 @@ mod write_access;
 
 pub use crate::logic::Contains;
 pub use alias::{Access, AccessEvent, AliasResult, AliasState};
-pub use alive::{AliveLifetime, AliveState, AliveStorage};
 pub use allocated::AllocatedEvidence;
 pub use helpers::EvidenceBool;
 pub use in_bound::{InBoundInput, SliceSelection};
@@ -80,9 +79,10 @@ define_properties! {
 
     /// The pointee's storage [is live](Alive::check) at the point of use.
     /// With a lifetime argument, the source must also outlive it.
+    /// A range of `n` elements of `T` requires no live storage if it spans zero bytes.
     Alive(p: Target): Precond;
     Alive<'a>(p: Target): Precond;
-    Alive<'a>(p: Target, n: Expr): Precond;
+    Alive<'a, T>(p: Target, n: Expr): Precond;
 
     /// A [live allocation](Allocated::check_subrange) covers the requested elements at `p`. A named allocator can be specified with `allocator = name`.
     /// See [byte](Allocated::check_bytes) and [element](Allocated::check) checks for Rust hosts.

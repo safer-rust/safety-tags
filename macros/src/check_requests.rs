@@ -32,8 +32,12 @@ impl Parse for Form {
         let types = if lifetime {
             input.parse::<Token![<]>()?;
             input.parse::<syn::Lifetime>()?;
+            let mut types = Vec::new();
+            if input.parse::<Option<Token![,]>>()?.is_some() {
+                types.push((input.parse()?, None));
+            }
             input.parse::<Token![>]>()?;
-            Vec::new()
+            types
         } else {
             safety_tags_syntax::type_params(input)?
         };
@@ -97,7 +101,7 @@ impl Parse for Form {
                 infer_pointee = true;
             }
             params.insert(
-                slot + i,
+                slot + usize::from(lifetime) + i,
                 Parameter {
                     name,
                     role: syn::parse_quote!(Ty),

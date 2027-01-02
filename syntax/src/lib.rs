@@ -607,8 +607,7 @@ fn type_layout(name: &str) -> Option<(usize, usize, std::ops::RangeInclusive<usi
         "ValidTransmute" | "SubsliceTransmute" => (0, 2, 0..=0),
         "ZST" | "NonZST" | "AtomicUpdate" | "NoInternalMut" | "NoPadding" | "NoRawPtr"
         | "RefSend" | "UniInternalMut" | "Uninit" => (0, 1, 0..=0),
-        "Alive" => (1, 1, 1..=2),
-        "Pinned" => (1, 1, 1..=1),
+        "Alive" | "Pinned" => (1, 1, 1..=1),
         "Size" | "TamedRawPtr" => (0, 1, 1..=1),
         "ContainNoType" => (0, 1, 1..=usize::MAX),
         "Align" | "PtrFrom" | "Ptr2Ref" | "Ptr2RefUninit" | "Drop" => (1, 1, 1..=1),
@@ -635,6 +634,7 @@ pub fn lower_types(segment: &syn::PathSegment, args: &mut Vec<Expr>) -> syn::Res
         ));
     }
     let (start, count, values) = match (type_layout(&name), &segment.arguments) {
+        (Some(_), _) if name == "Alive" && args.len() == 2 => (1, 2, 2..=2),
         (Some(layout), _) => layout,
         // Crate-local compounds are checked against their declaration by the host.
         (None, syn::PathArguments::AngleBracketed(g)) if !g.args.is_empty() => {
@@ -676,8 +676,9 @@ pub fn lower_types(segment: &syn::PathSegment, args: &mut Vec<Expr>) -> syn::Res
             ),
         ));
     }
+    let mut generic_args = generics.args.iter().enumerate();
     if matches!(name.as_str(), "Alive" | "Pinned") {
-        let syn::GenericArgument::Lifetime(lt) = &generics.args[0] else {
+        let Some((_, syn::GenericArgument::Lifetime(lt))) = generic_args.next() else {
             return Err(syn::Error::new_spanned(generics, "expected a lifetime"));
         };
         let id = if lt.ident == "static" {
@@ -686,9 +687,8 @@ pub fn lower_types(segment: &syn::PathSegment, args: &mut Vec<Expr>) -> syn::Res
             lt.ident.clone()
         };
         args.insert(start, syn::parse2(quote::quote!(#id))?);
-        return Ok(());
     }
-    for (i, arg) in generics.args.iter().enumerate() {
+    for (i, arg) in generic_args {
         let syn::GenericArgument::Type(ty) = arg else {
             return Err(syn::Error::new_spanned(arg, "expected a type"));
         };

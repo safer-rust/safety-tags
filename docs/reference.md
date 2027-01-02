@@ -468,8 +468,8 @@ argument selects the required alignment independently of the pointer type.
 | --- | --- | --- |
 | `Alias(p)` | `Alias::check` | Initial state and a trace beginning with `Borrow`, `Drop` or `Duplicate` |
 | `Align::<T>(p)` | `Align::check::<T>` | Pointer and requested type `T` |
-| `Alive(p)` | `Alive::check` | Dangling and storage facts for `args.p` |
-| `Alive::<'a>(p, n)` | `Alive::check` | An empty range needs no live storage. Nonempty ranges require both storage and lifetime evidence. |
+| `Alive(p)` | `Alive::check` | Current storage liveness for `args.p` |
+| `Alive::<'a, T>(p, n)` | `Alive::check` | An empty range needs no live storage. Nonempty ranges require both storage and lifetime evidence. |
 | `Alive::<'a>(p)` | `Alive::check` | Count of one, storage facts and whether the source outlives the requested lifetime |
 | `Allocated(p)` | `Allocated::check` | Resolved allocation, inferred pointee size and a count of one |
 | `Allocated::<T>(p[, n])` | `Allocated::check` | Resolved allocation, element size and count |
@@ -555,18 +555,18 @@ For `SliceOffset`, return `None` if a common allocation cannot be established.
 Use `SliceShape::Thin` only for a known thin result. A slice requires both
 the actual and expected lengths. Bounds are checked separately.
 
-`AliveArgs` provides `p`, an optional `lifetime` and an optional count expression `n`.
-Call `Alive::check(state, lifetimes)` once. Supply `AliveState` with the
-pointer's dangling status, storage facts and whether the range is empty.
-Omitting the count means one element. An unresolved count leaves `empty`
-unknown. A zero count satisfies the check even for a dangling pointer.
+`AliveArgs` provides `p`, an optional `lifetime` and, for ranges, element type `t` and count `n`.
+Call `Alive::check(live, outlives, empty)` with three optional facts.
 
-Pass an empty list for storage alone. Include one `AliveLifetime` for each
-explicit or return lifetime. The verifier sets `required_static` from the
-requested lifetime and resolves `outlives` using its region model.
-An unknown source leaves `outlives` unresolved.
-A definite violation takes priority over missing evidence on another
-requirement. The verifier resolves symbolic facts under its path constraints.
+- `live` says whether the storage is live at the access. A dangling pointer gives `Some(false)`.
+- `outlives` says whether the source lifetime covers all required lifetimes,
+  including those imposed by returned references. Pass `Some(true)` if none
+  are required. Any failed bound takes precedence over missing evidence.
+- `empty` says whether the range spans zero bytes. For a typed range, check
+  `n == 0 || size_of(T) == 0`. For the two forms without a range, pass `Some(false)`.
+
+Use `None` for an unresolved fact. Empty ranges always pass. A violation
+requires a known nonempty range.
 
 The verifier handles zero-sized accesses, concrete offsets, typed storage
 and recorded subranges separately. A known dead allocation fails the rule
@@ -825,7 +825,7 @@ evidence only for the same forward byte range.
 [src/logic/ownership.rs](../src/logic/ownership.rs) defines the evidence types.
 
 - [Alive](../src/spec/alive.rs) checks liveness. `Alive::<'a>(p)` also requires the source lifetime
-  to cover `'a`. Use `Alive::<'static>(p)` for static storage and `Alive::<'a>(p, n)`
+  to cover `'a`. Use `Alive::<'static>(p)` for static storage and `Alive::<'a, T>(p, n)`
   for a range. Omitting the lifetime in `Alive(p)` checks only the current storage.
   The lifetime is independent of a value parameter named `a`.
 - `Owning::check` uses ownership evidence, including whether RAPx found another

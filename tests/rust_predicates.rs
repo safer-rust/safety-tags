@@ -314,16 +314,9 @@ fn bound_memory_checks_distinguish_storage_lifetime_and_coverage() {
                     Some(ContractExpr::Const(n)) => Some(*n),
                     _ => None,
                 };
-                let state = spec::AliveState {
-                    dangling: a.n.is_some(),
-                    storage: spec::AliveStorage::Live,
-                    empty: count.map(|n| n == 0),
-                };
-                let lifetime = a.lifetime.map(|_| spec::AliveLifetime {
-                    required_static: false,
-                    outlives: None,
-                });
-                spec::Alive::check(state, lifetime)
+                let live = Some(a.n.is_none());
+                let outlives = a.lifetime.is_none().then_some(true);
+                spec::Alive::check(live, outlives, count.map(|n| n == 0 || a.t == Some(0)))
             }
             CheckRequest::Allocated(a) if a.t.is_none() => {
                 assert_eq!(a.p, &n(100));
@@ -357,7 +350,10 @@ fn bound_memory_checks_distinguish_storage_lifetime_and_coverage() {
     assert_eq!(check(PropertyKind::Alive, vec![n(100)]), Some(true));
     for count in [0, 1] {
         assert_eq!(
-            check(PropertyKind::Alive, vec![n(100), Arg::Region(1), n(count)]),
+            check(
+                PropertyKind::Alive,
+                vec![n(100), Arg::Region(1), Arg::Ty(4), n(count)]
+            ),
             Some(count == 0)
         );
     }
