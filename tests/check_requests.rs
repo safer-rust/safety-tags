@@ -950,27 +950,33 @@ fn outcome(c: spec::AliasConstraints<bool>) -> (bool, bool) {
     )
 }
 
+fn duplicate(
+    is_copy: bool,
+    count: Option<u64>,
+    events: Vec<spec::AccessEvent<bool>>,
+) -> (bool, bool) {
+    let start = spec::AccessEvent::Duplicate { is_copy, count };
+    outcome(spec::Alias::check(
+        spec::AliasState::default(),
+        std::iter::once(start).chain(events),
+    ))
+}
+
 #[test]
 fn copying_a_non_copy_value_needs_more_evidence() {
-    assert_eq!(
-        outcome(spec::Alias::check_copy(true, None, [])),
-        NO_CONFLICT
-    );
-    assert_eq!(
-        outcome(spec::Alias::check_copy(false, Some(1), [])),
-        UNKNOWN
-    );
+    assert_eq!(duplicate(true, None, vec![]), NO_CONFLICT);
+    assert_eq!(duplicate(false, Some(1), vec![]), UNKNOWN);
 }
 
 #[test]
 fn reading_a_copy_value_needs_no_events() {
-    assert_eq!(outcome(spec::Alias::check_read(true, [])), NO_CONFLICT);
+    assert_eq!(duplicate(true, Some(1), vec![]), NO_CONFLICT);
 }
 
 #[test]
 fn a_read_requires_evidence_about_the_source_and_result() {
-    use spec::ReadEvent::*;
-    let check = |events| outcome(spec::Alias::check_read(false, [(true, events)]));
+    use spec::AccessEvent::*;
+    let check = |events| duplicate(false, Some(1), events);
     assert_eq!(check(vec![ResultLocal]), NO_CONFLICT);
     assert_eq!(check(vec![SourceAbandoned]), NO_CONFLICT);
     assert_eq!(check(vec![ResultReturned]), CONFLICT);

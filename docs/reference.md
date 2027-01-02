@@ -128,11 +128,7 @@ Each signature names one check or a list of checks. For a list, the verifier
 selects the method for the operation after binding the operands.
 
 ```rust,ignore
-Alias(p: Target): Hazard => [
-    Alias::check,
-    Alias::check_read,
-    Alias::check_copy,
-];
+Alias(p: Target): Hazard => Alias::check;
 Align<T = pointee(p)>(p: Target): Precond => Align::check;
 NonNull(p: Target): Precond => NonNull::check;
 Allocated<T = pointee(p)>(p: Target, n: Expr = 1): Precond => Allocated::check_elements as Elements;
@@ -465,11 +461,7 @@ argument selects the required alignment independently of the pointer type.
 
 | Declaration | Method | Required inputs |
 | --- | --- | --- |
-| `Alias(p)` | `Alias::check` | Initial alias state and later accesses to a view |
-| `Alias(p)` | `Alias::check` | Ordered accesses after a manual drop |
-| `Alias(p)` | `Alias::check_read` | Read from the source, as in `ptr::read` |
-| `Alias(p)` | `Alias::check_copy` | Memory copy from the source, as in `ptr::copy` |
-| `Alias(p)` | `Alias::check` | Exclusive ownership after `Box::from_raw` |
+| `Alias(p)` | `Alias::check` | Initial state and a trace beginning with `Borrow`, `Drop` or `Duplicate` |
 | `Align::<T>(p)` | `Align::check::<T>` | Pointer and requested type `T` |
 | `Alive(p)` | `Alive::check` | Dangling and storage facts for `args.p` |
 | `Alive::<'a>(p, n)` | `Alive::check_range` | An empty range needs no live storage. Nonempty ranges require both storage and lifetime evidence. |
@@ -833,9 +825,9 @@ evidence only for the same forward byte range.
   and explore later accesses on each continuation. Call `Alias::check(state, events)`.
   Begin the sequence with `AccessEvent::Borrow(Access::Shared)` for `&T`,
   `AccessEvent::Borrow(Access::Exclusive)` for `&mut T` or ownership
-  reconstruction, or `AccessEvent::Drop` for a manual drop. Each later event
-  carries one condition. An empty sequence or a
-  misplaced checkpoint leaves the check unresolved.
+  reconstruction, `AccessEvent::Drop` for a manual drop, or
+  `AccessEvent::Duplicate` for a bitwise read or copy. An empty sequence
+  or a misplaced checkpoint leaves the check unresolved.
 
   For example, creating a mutable byte slice while an overlapping shared slice remains
   live already conflicts, even without any later access.
@@ -883,7 +875,7 @@ evidence only for the same forward byte range.
   Exclude accesses authorized by the view. Shared views allow independent
   reads and privately retained aliases.
 
-  All three checks return `AliasConstraints`. Checks combine guards and
+  `Alias::check` returns `AliasConstraints`. It combines guards and
   overlaps with the host type's boolean operators. Each `AliasCondition`
   holds a literal or one host predicate. Use `resolve(std::convert::identity)`
   for Rust booleans or `resolve(Bool::from_bool)` for Z3. The host supplies
@@ -897,15 +889,33 @@ evidence only for the same forward byte range.
   A read or another drop before full replacement conflicts. Use
   `AccessEvent::Reinitialize` only for whole-value replacement. A partial
   write does not restore the value. A later drop starts a new check.
-  For a read, call `Alias::check_read(is_copy, paths)`.
-  For a memory copy, call `Alias::check_copy(is_copy, count, paths)`.
-  Each path is a pair `(guard, Vec<ReadEvent>)`. Keep source and result
-  drops separate and never combine drops from different paths. Missing
-  observations leave a non-`Copy` read unresolved.
-  A zero count creates no duplicate. For one element, track the destination
-  as the result. For non-`Copy` values, an unknown or larger count leaves
-  the check unresolved. The verifier handles any delegation
-  of the source hazard to the caller before invoking either check.
+
+  For `ptr::read` start with `Duplicate { is_copy, count: Some(1) }`.
+  For `ptr::copy` pass the element count or `None` if unknown. Set
+  `is_copy` from the pointee's `Copy` implementation. Use the default
+  alias state and check each path separately. Conjoin each path guard
+  with its conflict and unknown conditions before combining paths.
+
+  ```rust
+  use safety_tags::spec::{AccessEvent::*, Alias, AliasState};
+
+  let events = [
+      Duplicate { is_copy: false, count: Some(1) },
+      SourceDropped,
+      ResultDropped,
+  ];
+  let result = Alias::check(AliasState::<bool>::default(), events);
+  assert!(result.conflict.resolve(std::convert::identity));
+  ```
+
+  For one non-`Copy` element, `ResultReturned` or both drops on one path
+  indicate a conflict. Drops on mutually exclusive paths cannot establish
+  a double drop. In the absence of a conflict, report `ResultLocal` or
+  `SourceAbandoned` when established. Without either observation the
+  path remains unresolved. A zero count or a `Copy` pointee creates no
+  duplicate owner. A larger or unknown count for non-`Copy` elements
+  remains unresolved. The host handles caller delegation before checking.
+
   For ownership reconstruction, pass overlapping pre-existing views as initial state. Record later raw
   accesses and escapes through the old pointer. Stop tracking that pointer
   when the owner hands its allocation back without dropping it.

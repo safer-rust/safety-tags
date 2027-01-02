@@ -88,14 +88,20 @@ pub struct AliasConstraints<B> {
     pub unknown: AliasCondition<B>,
 }
 
-/// Start with one borrow or manual drop. Each later event carries the
-/// condition under which it affects the same bytes or backing storage.
-/// Use `true` for an unconditional access to the target.
+/// Start each trace with `Borrow`, `Drop` or `Duplicate`. Memory accesses
+/// carry the condition under which they affect the target. Ownership
+/// observations after a duplicate must belong to one execution path.
 #[derive(Clone, Debug)]
 pub enum AccessEvent<B> {
     /// Use exclusive access for ownership reconstruction.
     Borrow(Access),
     Drop,
+    /// Bitwise duplication by `ptr::read` (one element) or `ptr::copy`.
+    Duplicate {
+        is_copy: bool,
+        count: Option<u64>,
+    },
+
     Read(B),
     Write(B),
     /// Replace the entire dropped value without reading its old contents.
@@ -104,14 +110,11 @@ pub enum AccessEvent<B> {
     Invalidate(B),
     /// The original pointer escapes to a call with unrestricted access.
     Escape(B),
-}
 
-/// Observations about the original storage and the value produced by one read.
-/// Only combine drops observed on the same execution path.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ReadEvent {
+    /// The duplicated value stays local to this function.
     ResultLocal,
     ResultReturned,
+    /// The original owner relinquishes the value without dropping it.
     SourceAbandoned,
     SourceDropped,
     ResultDropped,
@@ -125,11 +128,10 @@ impl Alias {
         !super::NonOverlap::check_bytes(left, left_bytes, right, right_bytes)
     }
 
-    /// Check one borrow or manual drop against the state at the checkpoint
-    /// and later accesses. A borrow excludes accesses authorized by the
-    /// new view itself. After a drop, supply one path in execution order.
-    /// Only whole-value reinitialization permits subsequent use.
-    ///
+    /// Check one operation and its continuation. For a borrow, supply the
+    /// initial state and exclude accesses authorized by the new view.
+    /// For a manual drop or a duplicate, pass the default state and one
+    /// path at a time. Apply the path guard to both returned conditions.
     /// Missing or misplaced checkpoint events leave the check unresolved.
     pub fn check<B>(
         state: AliasState<B>,
@@ -138,12 +140,16 @@ impl Alias {
     where
         B: Clone + BitAnd<Output = B> + BitOr<Output = B> + Not<Output = B>,
     {
+        use AccessEvent::*;
         let mut events = events.into_iter();
         let mut conflict = Constant(false);
         let mut unknown = Constant(false);
         let current = match events.next() {
-            Some(AccessEvent::Borrow(access)) => Some(access),
-            Some(AccessEvent::Drop) => None,
+            Some(Borrow(access)) => Some(access),
+            Some(Drop) => None,
+            Some(Duplicate { is_copy, count }) => {
+                return Self::duplicate(is_copy, count, events);
+            }
             _ => {
                 return AliasConstraints {
                     conflict,
@@ -169,12 +175,7 @@ impl Alias {
 
         let mut dropped = Constant(true);
         for event in events {
-            use AccessEvent::*;
             let active = match event {
-                Borrow(_) | Drop => {
-                    unknown = Constant(true);
-                    break;
-                }
                 Read(_) if current == Some(Access::Shared) => continue,
                 Reinitialize(when) if current.is_none() => {
                     dropped = dropped.and(!when);
@@ -182,6 +183,10 @@ impl Alias {
                 }
                 Read(when) | Write(when) | Reinitialize(when) | Invalidate(when) | Escape(when) => {
                     when
+                }
+                _ => {
+                    unknown = Constant(true);
+                    break;
                 }
             };
             conflict = conflict.or(if current.is_some() {
@@ -193,53 +198,39 @@ impl Alias {
         AliasConstraints { conflict, unknown }
     }
 
-    /// Each path supplies its guard and the observations about the source
-    /// and the result. Drops on different paths cannot form a double drop.
-    pub fn check_read<B>(
-        is_copy: bool,
-        paths: impl IntoIterator<Item = (B, Vec<ReadEvent>)>,
-    ) -> AliasConstraints<B>
-    where
-        B: BitOr<Output = B>,
-    {
-        Self::check_copy(is_copy, Some(1), paths)
-    }
-
-    /// No duplicate owner is created for zero elements or a Copy pointee.
-    /// For one element, follow the destination as the read result. A single
-    /// source/result pair cannot account for an array of non-Copy values.
-    pub fn check_copy<B>(
+    // A single source/result pair can only describe one non-Copy element.
+    fn duplicate<B>(
         is_copy: bool,
         count: Option<u64>,
-        paths: impl IntoIterator<Item = (B, Vec<ReadEvent>)>,
-    ) -> AliasConstraints<B>
-    where
-        B: BitOr<Output = B>,
-    {
-        let mut conflict = Constant(false);
-        let mut unknown = Constant(false);
-        if is_copy || count == Some(0) {
-            return AliasConstraints { conflict, unknown };
-        }
-        let mut observed = false;
-        for (guard, events) in paths {
-            observed = true;
-            if count != Some(1) {
-                unknown = unknown.or(Predicate(guard));
-                continue;
-            }
-            use ReadEvent::*;
-            if events.contains(&ResultReturned)
-                || (events.contains(&SourceDropped) && events.contains(&ResultDropped))
-            {
-                conflict = conflict.or(Predicate(guard));
-            } else if !events.contains(&ResultLocal) && !events.contains(&SourceAbandoned) {
-                unknown = unknown.or(Predicate(guard));
+        events: impl Iterator<Item = AccessEvent<B>>,
+    ) -> AliasConstraints<B> {
+        use AccessEvent::*;
+        let mut source_dropped = false;
+        let mut result_dropped = false;
+        let mut returned = false;
+        let mut local_or_abandoned = false;
+        let mut invalid = false;
+        for event in events {
+            match event {
+                ResultLocal | SourceAbandoned => local_or_abandoned = true,
+                ResultReturned => returned = true,
+                SourceDropped => source_dropped = true,
+                ResultDropped => result_dropped = true,
+                _ => {
+                    invalid = true;
+                    break;
+                }
             }
         }
-        if !observed {
-            unknown = Constant(true);
+        let needs_owner_check = !is_copy && count != Some(0);
+        let conflict = needs_owner_check
+            && count == Some(1)
+            && (returned || (source_dropped && result_dropped));
+        let unknown = invalid
+            || (needs_owner_check && !conflict && (count != Some(1) || !local_or_abandoned));
+        AliasConstraints {
+            conflict: Constant(conflict),
+            unknown: Constant(unknown),
         }
-        AliasConstraints { conflict, unknown }
     }
 }

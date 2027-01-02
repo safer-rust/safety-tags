@@ -47,9 +47,7 @@ mod valid_transmute;
 mod write_access;
 
 pub use crate::logic::Contains;
-pub use alias::{
-    Access, AccessEvent, AliasCondition, AliasConstraints, AliasState, LiveAlias, ReadEvent,
-};
+pub use alias::{Access, AccessEvent, AliasCondition, AliasConstraints, AliasState, LiveAlias};
 pub use alive::{AliveLifetimeEvidence, AliveStorageEvidence, StorageEvidence};
 pub use allocated::AllocatedEvidence;
 pub use helpers::EvidenceBool;
@@ -79,13 +77,9 @@ pub use valid_transmute::ValidTransmuteEvidence;
 
 // Keep declarations in alphabetical order by Rust identifier.
 define_properties! {
-    /// Aliasing hazard originating at `p`. Select the check by the operation on `p`.
-    /// For a new borrow, compare each live reference and track later conflicting accesses.
-    Alias(p: Target): Hazard => [
-        Alias::check,
-        Alias::check_read,
-        Alias::check_copy,
-    ];
+    /// Aliasing hazard originating at `p`. The first [event](AccessEvent)
+    /// selects the operation checked by [`Alias::check`].
+    Alias(p: Target): Hazard => Alias::check;
 
     /// The address of `p` satisfies the alignment of `T`. See [`Align::check`].
     Align<T = pointee(p)>(p: Target): Precond => Align::check;
