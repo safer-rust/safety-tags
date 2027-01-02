@@ -1,6 +1,6 @@
 use super::{Allocated, ValidCString};
 use crate::formula::Logic;
-use crate::ir::{ContractExpr, PropertyArg};
+use crate::ir::ContractExpr;
 use crate::strings::{CStrInput, CStrMode};
 
 impl ValidCString {
@@ -27,7 +27,7 @@ impl ValidCString {
             return Some(false);
         }
         recorded.iter().find_map(|(base, known)| {
-            Self::check_evidence(d, start, requested, base, known, &implies)
+            Self::reuse_evidence(d, start, requested, base, known, &implies)
         })
     }
 
@@ -78,7 +78,7 @@ impl ValidCString {
 
     /// Reuse evidence in the same live allocation. Every suffix of an
     /// exact string ends at its unique NUL. A scan supplies no length.
-    pub fn check_evidence<D: Logic>(
+    fn reuse_evidence<D: Logic>(
         d: &D,
         start: &D::Int,
         requested: &CStrInput<D::Int>,
@@ -121,21 +121,14 @@ impl ValidCString {
 }
 
 impl<'a, T, D, R> super::ValidCStringArgs<'a, T, D, R> {
-    pub fn target(&self) -> &'a PropertyArg<T, D, R> {
-        match self {
-            Self::Scan(args) => args.p,
-            Self::Bytes(args) => args.p,
-        }
-    }
-
     /// An explicit length must resolve before selecting a bounded check.
     pub fn input<N>(
         &self,
         length: impl FnOnce(&ContractExpr<T, D>) -> Option<N>,
     ) -> Option<CStrInput<N>> {
-        match self {
-            Self::Scan(_) => Some(CStrInput::Prefix),
-            Self::Bytes(args) => Some(ValidCString::bounded(length(args.n)?, args.with_nul)),
+        match self.n {
+            None => Some(CStrInput::Prefix),
+            Some(n) => Some(ValidCString::bounded(length(n)?, self.with_nul?)),
         }
     }
 }

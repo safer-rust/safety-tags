@@ -13,11 +13,12 @@ fn lifetime_bounds_are_queried_only_for_distinct_nonstatic_regions() {
 
 #[test]
 fn current_liveness_requires_storage_evidence() {
-    assert_eq!(Alive::check(false, None), None);
-    assert_eq!(Alive::check(true, None), Some(false));
-    assert_eq!(Alive::check(true, Some(true)), Some(false));
-    assert_eq!(Alive::check(false, Some(false)), Some(false));
-    assert_eq!(Alive::check(false, Some(true)), Some(true));
+    let check = |dangling, live| Alive::check(dangling, live, Some(true), Some(1));
+    assert_eq!(check(false, None), None);
+    assert_eq!(check(true, None), Some(false));
+    assert_eq!(check(true, Some(true)), Some(false));
+    assert_eq!(check(false, Some(false)), Some(false));
+    assert_eq!(check(false, Some(true)), Some(true));
 }
 
 #[test]

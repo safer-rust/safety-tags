@@ -10,23 +10,50 @@ pub enum SliceSelection<I> {
     Range { start: I, end: Option<I> },
 }
 
+/// Resolved operands for pointer movement or a slice selection.
+pub enum InBoundInput<'a> {
+    Pointer {
+        region: Allocation,
+        element_size: u64,
+        count: u64,
+        backward: bool,
+    },
+    Slice {
+        selection: &'a SliceSelection<usize>,
+        len: usize,
+    },
+}
+
 impl InBound {
+    /// Check a slice selection or a movement of `count` elements.
+    pub fn check(input: InBoundInput<'_>) -> bool {
+        match input {
+            InBoundInput::Slice { selection, len } => super::IndexInBound::check(selection, len),
+            InBoundInput::Pointer {
+                region: Allocation::Rejected,
+                ..
+            } => false,
+            InBoundInput::Pointer {
+                region:
+                    Allocation::Region {
+                        size_bytes,
+                        offset_bytes,
+                    },
+                element_size,
+                count,
+                backward,
+            } => count
+                .checked_mul(element_size)
+                .is_some_and(|bytes| Self::check_offset(size_bytes, offset_bytes, bytes, backward)),
+        }
+    }
+
     /// Check a movement from a known offset in one allocation, in bytes.
     pub fn check_offset(size: u64, offset: u64, extent: u64, backward: bool) -> bool {
         if backward {
             extent <= offset && offset <= size
         } else {
             super::Allocated::check_offset_range(size, offset, extent)
-        }
-    }
-
-    /// Check a normalized slice selection. A missing upper bound means the slice end.
-    pub fn check_selection(selection: &SliceSelection<usize>, len: usize) -> bool {
-        match *selection {
-            SliceSelection::Element(index) => super::IndexInBound::check_index(index, len),
-            SliceSelection::Range { start, end } => {
-                super::IndexInBound::check_half_open(start, end.unwrap_or(len), len)
-            }
         }
     }
 
@@ -120,30 +147,5 @@ impl InBound {
         } else {
             Self::check_forward(d, base, end, pointer, extent)
         }
-    }
-
-    /// Check a movement of `extent` bytes within the resolved allocation.
-    pub fn check_pointer(region: Allocation, extent: u64, backward: bool) -> bool {
-        match region {
-            Allocation::Rejected => false,
-            Allocation::Region {
-                size_bytes,
-                offset_bytes,
-            } => Self::check_offset(size_bytes, offset_bytes, extent, backward),
-        }
-    }
-
-    /// Check a movement of `count` elements. The caller resolves the default
-    /// count and passes the magnitude separately from the direction.
-    pub fn check_typed_pointer(
-        region: Allocation,
-        element_size: u64,
-        count: u64,
-        backward: bool,
-    ) -> bool {
-        let Some(bytes) = count.checked_mul(element_size) else {
-            return false;
-        };
-        Self::check_pointer(region, bytes, backward)
     }
 }

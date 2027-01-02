@@ -37,7 +37,7 @@ impl Allocated {
     }
 
     /// An overflowing byte extent cannot fit in a represented allocation.
-    pub fn check_elements(region: Allocation, element_bytes: u64, count: u64) -> bool {
+    pub fn check(region: Allocation, element_bytes: u64, count: u64) -> bool {
         element_bytes
             .checked_mul(count)
             .is_some_and(|bytes| Self::check_bytes(region, bytes))

@@ -1,37 +1,17 @@
 use super::helpers::order_predicates;
-use super::{IndexRange, IndicesDisjoint, NonOverlap, NonOverlapArgs};
+use super::{IndexRange, IndicesDisjoint, NonOverlap};
 use crate::formula::{Logic, byte_len};
-use crate::ir::{ContractExpr, PropertyArg};
 
-/// Complete collection of normalized indices or reference byte ranges.
-pub enum NonOverlapIndicesEvidence<I> {
+/// Resolved indices, byte ranges or two arrays with a common element count.
+pub enum NonOverlapEvidence<I = usize, A = u64> {
     Indices(Vec<IndexRange<I>>),
-    References(Vec<(I, I)>),
-}
-
-pub struct PointerOperands<'a, T, D, R> {
-    pub left: &'a PropertyArg<T, D, R>,
-    pub right: &'a PropertyArg<T, D, R>,
-    pub ty: Option<T>,
-    pub count: Option<&'a ContractExpr<T, D>>,
-}
-
-impl<'a, T, D, R> NonOverlapArgs<'a, T, D, R> {
-    /// Common operands of the pointer forms. An omitted count means one element.
-    pub fn pointers(self) -> Option<PointerOperands<'a, T, D, R>> {
-        let (left, right, ty, count) = match self {
-            Self::Indices(_) => return None,
-            Self::Pointers(a) => (a.left, a.right, None, None),
-            Self::TypedPointers(a) => (a.left, a.right, Some(a.t), None),
-            Self::Elements(a) => (a.left, a.right, Some(a.t), Some(a.n)),
-        };
-        Some(PointerOperands {
-            left,
-            right,
-            ty,
-            count,
-        })
-    }
+    References(Vec<(A, A)>),
+    Arrays {
+        left: A,
+        right: A,
+        element_size: A,
+        count: A,
+    },
 }
 
 fn pairwise<L: Logic, A>(logic: &L, values: &[A], check: impl Fn(&A, &A) -> L::Bool) -> L::Bool {
@@ -133,41 +113,50 @@ impl NonOverlap {
 
 impl NonOverlap {
     /// Checked when the host resolves all members or both pointer extents.
-    pub fn check_symbolic_indices<L: Logic>(
+    pub fn check_symbolic<L: Logic>(
         logic: &L,
-        evidence: NonOverlapIndicesEvidence<L::Int>,
+        evidence: NonOverlapEvidence<L::Int, L::Int>,
     ) -> L::Bool
     where
         L::Bool: std::ops::Not<Output = L::Bool>,
     {
         match evidence {
-            NonOverlapIndicesEvidence::Indices(values) => pairwise(logic, &values, |a, b| {
+            NonOverlapEvidence::Arrays {
+                left,
+                right,
+                element_size,
+                count,
+            } => Self::check_elements(logic, &left, &right, &element_size, &count),
+            NonOverlapEvidence::Indices(values) => pairwise(logic, &values, |a, b| {
                 IndicesDisjoint::check_ranges(logic, a.endpoints(), b.endpoints())
             }),
-            NonOverlapIndicesEvidence::References(values) => pairwise(logic, &values, |a, b| {
+            NonOverlapEvidence::References(values) => pairwise(logic, &values, |a, b| {
                 NonOverlap::check_regions(logic, &a.0, &a.1, &b.0, &b.1)
             }),
         }
     }
 
-    /// Check every pair of normalized indices or reference byte ranges.
-    pub fn check_indices(evidence: &NonOverlapIndicesEvidence<usize>) -> bool {
+    /// Array lengths that overflow the byte representation are unknown.
+    pub fn check(evidence: &NonOverlapEvidence) -> Option<bool> {
         fn all<A>(v: &[A], ok: impl Fn(&A, &A) -> bool) -> bool {
             v.iter()
                 .enumerate()
                 .all(|(i, a)| v[i + 1..].iter().all(|b| ok(a, b)))
         }
-        match evidence {
-            NonOverlapIndicesEvidence::Indices(v) => all(v, IndicesDisjoint::check),
-            NonOverlapIndicesEvidence::References(v) => all(v, |a, b| {
-                NonOverlap::check_bytes(a.0 as u64, a.1 as u64, b.0 as u64, b.1 as u64)
-            }),
-        }
-    }
-
-    /// Compare equally sized arrays. An unrepresentable byte length is unknown.
-    pub fn check_arrays(left: u64, right: u64, element_size: u64, count: u64) -> Option<bool> {
-        let bytes = element_size.checked_mul(count)?;
-        Some(Self::check_bytes(left, bytes, right, bytes))
+        Some(match evidence {
+            NonOverlapEvidence::Indices(v) => all(v, IndicesDisjoint::check),
+            NonOverlapEvidence::References(v) => {
+                all(v, |a, b| Self::check_bytes(a.0, a.1, b.0, b.1))
+            }
+            NonOverlapEvidence::Arrays {
+                left,
+                right,
+                element_size,
+                count,
+            } => {
+                let bytes = element_size.checked_mul(*count)?;
+                Self::check_bytes(*left, bytes, *right, bytes)
+            }
+        })
     }
 }

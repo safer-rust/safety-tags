@@ -3,7 +3,7 @@ use crate::numeric::RelOp;
 
 impl ValidNum {
     /// Compare values after the verifier evaluates operands in their Rust types.
-    pub fn check<T: Ord>(op: RelOp, left: T, right: T) -> bool {
+    pub fn compare<T: Ord>(op: RelOp, left: T, right: T) -> bool {
         op.compare(&left, &right, T::eq, T::lt, T::le)
     }
 
@@ -23,12 +23,12 @@ pub struct ComparisonOperands<I> {
 
 impl ValidNum {
     /// Require every comparison to resolve, even after an earlier false result.
-    pub fn check_all<I: Ord>(
+    pub fn check<I: Ord>(
         terms: impl IntoIterator<Item = Option<(RelOp, ComparisonOperands<I>)>>,
     ) -> Option<bool> {
         let mut results = terms.into_iter().map(|term| {
             let (op, pair) = term?;
-            Some(Self::check(
+            Some(Self::compare(
                 op.for_lhs(pair.exclusive_end),
                 pair.lhs,
                 pair.rhs,

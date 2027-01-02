@@ -124,20 +124,21 @@ the public tag names and supported expression operators.
 ## Where to add a tag
 
 Edit the `define_properties!` invocation in [src/spec.rs](../src/spec.rs).
-Each signature names one check or a list of checks. For a list, the verifier
-selects the method for the operation after binding the operands.
+Declare the operands, roles and any binding rules. The macro links each
+signature to `Tag::check` by convention in the generated documentation.
+The verifier gathers evidence and calls the method directly.
 
 ```rust,ignore
-Alias(p: Target): Hazard => Alias::check;
-Align<T = pointee(p)>(p: Target): Precond => Align::check;
-NonNull(p: Target): Precond => NonNull::check;
-Allocated<T = pointee(p)>(p: Target, n: Expr = 1): Precond => Allocated::check_elements as Elements;
-Typed(p: Target): Precond => Typed::check as Pointer;
+Alias(p: Target): Hazard;
+Align<T = pointee(p)>(p: Target): Precond;
+NonNull(p: Target): Precond;
+Allocated<T = pointee(p)>(p: Target, n: Expr = 1): Precond;
+Typed(p: Target): Precond;
 ```
 
 Each check method signature specifies the inputs required for that form.
 For example, `NonNull::check` takes a pointer,
-`Allocated::check_elements` takes an allocation, element size and count,
+`Allocated::check` takes an allocation, element size and count,
 and `Typed::check` takes `TypedEvidence`. A tool can support
 individual signatures without implementing a global host interface.
 
@@ -195,17 +196,20 @@ specified. RAPx reports the call as unknown.
 
 Write each overload as a complete declaration in `spec.rs`. Group the
 signatures under one doc comment. Repeat the tag name and roles in the
-same order. Use `as` to name each alternative in the generated
-argument enum. The [macro](../macros/src/check_requests.rs) keeps these names
-independent of the predicate. Multiple forms may use the same predicate.
+same order. The [macro](../macros/src/check_requests.rs) groups signatures
+by their ordered target names and how the targets are bound. Within each
+group, operands missing from shorter signatures become optional.
 
 ```rust,ignore
-InBound(p: Target): Precond => InBound::check_pointer as Pointer;
-InBound(slice: Target, index: Expr): Precond [index_access] => InBound::check_selection as Slice;
-InBound<T = pointee(p)>(p: Target, count: Expr = 1): Precond => InBound::check_typed_pointer as TypedPointer;
+InBound(p: Target): Precond;
+InBound(slice: Target, index: Expr): Precond [index_access];
+InBound<T = pointee(p)>(p: Target, count: Expr = 1): Precond;
 ```
 
-Omit `as` when all signatures share a single argument view, as in `Writable`.
+The two forms targeting `p` share `InBoundArgs::Pointer`. The form with
+`[index_access]` binds the slice and index in `InBoundArgs::Slice`.
+For `NonOverlap`, `indices` selects `Indices` and `left, right` select
+`Pointers`. A single group produces a struct directly, as in `WritableArgs`.
 
 After overload resolution, [InBound](../src/spec/in_bound.rs) treats the
 `(Target, Expr)` form as a slice access, including range selections.
@@ -214,7 +218,8 @@ and resolves the element type of each slice.
 
 For `InBound::<T>(p, count)`, resolve `p` to an `Allocation`, `T` to its size in
 bytes and `count` to a magnitude. Supply the movement direction separately.
-Call `InBound::check_typed_pointer(region, element_size, count, backward)`.
+Pass `InBoundInput::Pointer { region, element_size, count, backward }` to `InBound::check`.
+For a slice, pass `InBoundInput::Slice { selection, len }` instead.
 An unresolved operand leaves the result unknown. Byte count overflow fails the check.
 
 Declare `<T = pointee(p)>` to infer the type from the first target `p`. The signature binder resolves the type before selecting an overload.
@@ -344,7 +349,7 @@ Choose the entry point based on what your verifier already has.
 | Input | Entry point |
 | --- | --- |
 | Resolved values | Call a Rust predicate directly, such as `IndexInBound::check_index`. |
-| A bound property with concrete operands | Use `Property::check` and match each `CheckRequest` to its [declared check](#checks-by-declaration). |
+| A bound property with concrete operands | Use `Property::check` and match each `CheckRequest` to its [check method](#checks-by-declaration). |
 | A bound property with symbolic operands | Use `Property::check_using` to build a condition for your solver. |
 
 ### Checking resolved values
@@ -371,8 +376,7 @@ Missing evidence leaves the result unknown, even for a zero-byte access.
 ### Checking a property
 
 For one known tag, use `Tag::from_property(&property)` to bind its operands.
-Resolve the fields of the returned view and call the predicate listed for
-that signature. The incomplete tags in `todo.rs` still accept bound views.
+Resolve the fields of the returned view and call `Tag::check`. The incomplete tags in `todo.rs` still accept bound views.
 
 Use `Property::check` to check an expanded tree with ordinary Rust predicates.
 The closure receives the selected signature and its bound operands.
@@ -380,12 +384,14 @@ The closure receives the selected signature and its bound operands.
 ```rust,ignore
 let verdict = property.check(|request| match request {
     CheckRequest::NonNull(args) => pointer(args.p).map(NonNull::check),
-    CheckRequest::Allocated(AllocatedArgs::Elements(args)) => {
+    CheckRequest::Allocated(args) => {
         let count = match args.n {
             Some(expr) => eval_count(expr)?,
             None => args.n_default,
         };
-        Some(Allocated::check_elements(allocation(args.p)?, size_of(args.t)?, count))
+        let region = allocation_for(args.p, args.allocator)?;
+        let ty = args.t.or_else(|| pointee_type(args.p))?;
+        Some(Allocated::check(region, size_of(ty)?, count))
     }
     CheckRequest::NoPadding(args) => NoPadding::check(layout(args.t)?),
     _ => None,
@@ -464,52 +470,52 @@ argument selects the required alignment independently of the pointer type.
 | `Alias(p)` | `Alias::check` | Initial state and a trace beginning with `Borrow`, `Drop` or `Duplicate` |
 | `Align::<T>(p)` | `Align::check::<T>` | Pointer and requested type `T` |
 | `Alive(p)` | `Alive::check` | Dangling and storage facts for `args.p` |
-| `Alive::<'a>(p, n)` | `Alive::check_range` | An empty range needs no live storage. Nonempty ranges require both storage and lifetime evidence. |
-| `Alive::<'a>(p)` | `Alive::check_range` | Count of one, storage facts and whether the source outlives the requested lifetime |
-| `Allocated(p)` | `Allocated::check_bytes` | Resolved allocation and inferred byte extent |
-| `Allocated::<T>(p[, n])` | `Allocated::check_elements` | Resolved allocation, element size and count |
-| `Allocated::<T>(p[, n], allocator)` | `Allocated::check_elements` | Same inputs after checking the named allocator |
-| `AtomicUpdate::<T>()` | `AtomicUpdate::check_bound` | Unsynchronized fields, atomic updates and plain writes |
+| `Alive::<'a>(p, n)` | `Alive::check` | An empty range needs no live storage. Nonempty ranges require both storage and lifetime evidence. |
+| `Alive::<'a>(p)` | `Alive::check` | Count of one, storage facts and whether the source outlives the requested lifetime |
+| `Allocated(p)` | `Allocated::check` | Resolved allocation, inferred pointee size and a count of one |
+| `Allocated::<T>(p[, n])` | `Allocated::check` | Resolved allocation, element size and count |
+| `Allocated::<T>(p[, n], allocator)` | `Allocated::check` | Same inputs after checking the named allocator |
+| `AtomicUpdate::<T>()` | `AtomicUpdate::check` | Unsynchronized fields, atomic updates and plain writes |
 | `ContainNoType::<T>(excluded, ...)` | `ContainNoType::check` | Whether any excluded type occurs, including nested fields |
-| `InBound(p)` | `InBound::check_pointer` | Allocation size, pointer offset, byte extent and direction |
-| `InBound::<T>(p[, count])` | `InBound::check_typed_pointer` | Same region facts, with extent computed from the type and count |
-| `InBound(slice, index)` | `InBound::check_selection` | Element or range selection and slice length |
+| `InBound(p)` | `InBound::check` | Allocation, inferred element size, count of one and direction |
+| `InBound::<T>(p[, count])` | `InBound::check` | Allocation, element size, count and direction |
+| `InBound(slice, index)` | `InBound::check` | Element or range selection and slice length |
 | `IndexInBound(index, len)` | `IndexInBound::check` | Element or normalized half-open range and length |
 | `IndicesDisjoint(left, right)` | `IndicesDisjoint::check` | Two ranges in the same index domain, with exclusive or open ends |
 | `IndicesInBound(indices, len)` | `IndicesInBound::check` | Every selection in the array and the indexed slice length |
 | `Init(p)` | `Init::check` | Liveness, slot kind, initialized prefix, offset and inferred count in the same unit |
 | `Init::<T>(p[, n])` | `Init::check` | Prefix valid for `T` and the requested element range |
-| `NoInternalMut::<T>()` | `NoInternalMut::check_bound` | Plain writes and atomic updates |
+| `NoInternalMut::<T>()` | `NoInternalMut::check` | Plain writes and atomic updates |
 | `NoPadding::<T>()` | `NoPadding::check` | Scalar, field layout or array element facts |
 | `NoRawPtr::<T>()` | `NoRawPtr::check` | Whether the type contains a raw pointer |
 | `NonNull(p)` | `NonNull::check` | Pointer resolved from `args.p` |
-| `NonOverlap(indices)` | `NonOverlap::check_indices` | All index ranges or all reference ranges as (address, byte length) pairs |
-| `NonOverlap(left, right)` | `NonOverlap::check_bytes` | Both addresses and their inferred byte extents |
-| `NonOverlap::<T>(left, right)` | `NonOverlap::check_arrays` | Both addresses, the size of `T` and a count of one |
-| `NonOverlap::<T>(left, right, n)` | `NonOverlap::check_arrays` | Both addresses, the size of `T` and the element count |
-| `NonVolatile(p)`, `NonVolatile::<T>(p[, n])` | `NonVolatile::check_bound` | Volatility of the requested range |
+| `NonOverlap(indices)` | `NonOverlap::check` | All index ranges or all reference ranges as (address, byte length) pairs |
+| `NonOverlap(left, right)` | `NonOverlap::check` | Both addresses and their inferred byte extents |
+| `NonOverlap::<T>(left, right)` | `NonOverlap::check` | Both addresses, the size of `T` and a count of one |
+| `NonOverlap::<T>(left, right, n)` | `NonOverlap::check` | Both addresses, the size of `T` and the element count |
+| `NonVolatile(p)`, `NonVolatile::<T>(p[, n])` | `NonVolatile::check` | Volatility of the requested range |
 | `Null(p)` | `Null::check` | Pointer resolved from `args.p` |
-| `Opened(fd)` | `Opened::check_bound` | Descriptor sign and known open state |
-| `Owning(p)` | `Owning::check_evidence` | Storage, origin and competing owners |
-| `Owning::<T>(p)` | `Owning::check_evidence` | Ownership facts for the specified pointee type |
-| `Owning::<T>(p, n)` | `Owning::check_evidence` | Ownership facts for the requested elements |
-| `Pinned::<'a>(p)` | `Pinned::check_bound` | Nullness and address stability for the requested lifetime |
-| `PtrFrom::<T>(p)` | `PtrFrom::check_evidence` | Matching transfer shares and whether the operation reconstructs an owner |
+| `Opened(fd)` | `Opened::check` | Descriptor sign and known open state |
+| `Owning(p)` | `Owning::check` | Storage, origin and competing owners |
+| `Owning::<T>(p)` | `Owning::check` | Ownership facts for the specified pointee type |
+| `Owning::<T>(p, n)` | `Owning::check` | Ownership facts for the requested elements |
+| `Pinned::<'a>(p)` | `Pinned::check` | Nullness and address stability for the requested lifetime |
+| `PtrFrom::<T>(p)` | `PtrFrom::check` | Matching transfer shares and whether the operation reconstructs an owner |
 | `RefSend::<T>()` | `RefSend::check` | Whether any shared mutation is unsynchronized |
-| `Size::<T>(bytes)` | `Size::check_bytes` | Actual and expected byte counts |
+| `Size::<T>(bytes)` | `Size::check` | Rust type `T` and the expected byte count |
 | `SliceOffset(result, slice, index)` | `SliceOffset::check` | Addresses in the same allocation, normalized start, element stride and result shape |
-| `SubsliceTransmute::<From, To>()` | `SubsliceTransmute::check_evidence` | Element types, licensed destination, SIMD relation, layouts and bit validity |
-| `T: bound` | `Trait::check_evidence` | Copy, Sized and declared bound facts |
+| `SubsliceTransmute::<From, To>()` | `SubsliceTransmute::check` | Element types, licensed destination, SIMD relation, layouts and bit validity |
+| `T: bound` | `Trait::check` | Copy, Sized and declared bound facts |
 | `Typed(p)` | `Typed::check` | [TypedEvidence](../src/spec/typed.rs) for the inferred pointee |
 | `Typed::<T>(p[, n])` | `Typed::check` | Type evidence for the requested elements of `T` |
-| `UniInternalMut::<T>()` | `UniInternalMut::check_evidence` | Plain writes, atomic updates and clonability |
+| `UniInternalMut::<T>()` | `UniInternalMut::check` | Plain writes, atomic updates and clonability |
 | `Uninit::<T>()` | `Uninit::check` | Result of the verifier’s uninitialized type validity query |
 | `Unreachable()` | `Unreachable::check` | No operands. The property tree supplies false automatically. |
 | `Unwrap(value, variant)` | `Unwrap::check` | Actual discriminant of `args.value` and expected discriminant of `args.variant` |
 | `ValidCString(p)` | `ValidCString::check` | Readable prefix through the first NUL |
 | `ValidCString(p, n[, with_nul])` | `ValidCString::check` | Resolved C string mode, length and readable bytes |
 | `ValidSimdMask(mask)` | `ValidSimdMask::check` | Integer lanes of the mask |
-| `ValidNum(condition, ...)` | `ValidNum::check_all` | Operator and resolved operands for each comparison in declaration order |
+| `ValidNum(condition, ...)` | `ValidNum::check` | Operator and resolved operands for each comparison in declaration order |
 | `ValidString(p)` | `ValidString::check` | Complete byte sequence in iterator order |
 | `ValidString::<T>(p, n)` | `ValidString::check` | Bytes in address order and resolved length |
 | `ValidTransmute::<From, To>()` | `ValidTransmute::check` | Type identity, layouts and allowed bit patterns |
@@ -518,13 +524,18 @@ argument selects the required alignment independently of the pointer type.
 Normalize inclusive ranges before using `IndexInBound::check`. If a range must
 advance, use `IndexInBound::check_nonempty_range` on the normalized endpoints.
 
+Pass `NonOverlapEvidence::Indices` for normalized indices or
+`NonOverlapEvidence::References` for address and byte-length pairs.
+For two arrays with a common count, use `NonOverlapEvidence::Arrays`.
+An overflowing byte count leaves the result unknown.
+
 The [incomplete checks](../src/spec/todo.rs) depend on the host's evidence.
-RAPx currently assumes `NonVolatile`. The `NonVolatile::check_bound` method
+RAPx currently assumes `NonVolatile`. The `NonVolatile::check` method
 returns `None` when the access's volatility is unknown.
 
 For `ValidNum`, the host evaluates each side using the source type's arithmetic
-semantics. Use `ValidNum::check` for a single concrete comparison or
-`ValidNum::check_all` for a list of resolved comparisons.
+semantics. Use `ValidNum::compare` for a single concrete comparison or
+`ValidNum::check` for a list of resolved comparisons.
 Set `ComparisonOperands::exclusive_end`
 only when the left operand represents a range's exclusive end. In that
 case `index < len` checks `end <= len`.
@@ -545,10 +556,12 @@ For `SliceOffset`, return `None` if a common allocation cannot be established.
 Use `SliceShape::Thin` only for a known thin result. A slice requires both
 the actual and expected lengths. Bounds are checked separately.
 
-`AliveLifetimeArgs::lifetime` is a `LifetimeArg::Region` or
-`LifetimeArg::Named`. If its relation
-to the source is unknown, return `None` from the outlives query. Live storage alone cannot
-establish the requested lifetime.
+`AliveArgs` provides `p`, an optional `lifetime` and an optional count expression `n`.
+Pass `Some(true)` to `Alive::check` when no lifetime is required. Otherwise,
+use the outlives result for the requested `LifetimeArg::Region` or
+`LifetimeArg::Named`. An omitted count means `Some(1)`. Pass `None` for
+an unresolved expression or unknown lifetime relation. A zero count
+satisfies the check even when the pointer is dangling.
 
 The verifier handles zero-sized accesses, concrete offsets, typed storage
 and recorded subranges separately. A known dead allocation fails the rule
@@ -833,15 +846,15 @@ evidence only for the same forward byte range.
   live already conflicts, even without any later access.
 
   ```rust
-  use safety_tags::spec::{Access, AccessEvent, Alias, AliasState};
+  use safety_tags::spec::{Access, AccessEvent, Alias, AliasState, NonOverlap};
 
   let state = AliasState {
       pointer_access: Some(Access::Exclusive),
-      other_aliases: vec![(Access::Shared, Alias::ranges_overlap(0, 4, 2, 4))],
+      other_aliases: vec![(Access::Shared, !NonOverlap::check_bytes(0, 4, 2, 4))],
   };
   let events = [AccessEvent::Borrow(Access::Exclusive)];
   let result = Alias::check(state, events);
-  assert!(result.conflict.resolve(std::convert::identity));
+  assert_eq!(result.is_safe(), Some(false));
   ```
 
   `AliasState::pointer_access` records the most restrictive permission granted by
@@ -858,7 +871,7 @@ evidence only for the same forward byte range.
   When overlap is unknown, use `requested.compatible_with(other)` to
   skip compatible pairs. For an incompatible pair, the host adds the
   paths where the alias is live and potentially nonexempt to its unresolved
-  conditions. Combine those conditions with `unknown` before solving.
+  conditions.
   Confirmed conflicts take priority.
 
   Append `Read`, `Write`, `Reinitialize`, `Invalidate` or `Escape` for
@@ -869,16 +882,18 @@ evidence only for the same forward byte range.
   Exclude accesses authorized by the view. Shared views allow independent
   reads and privately retained aliases.
 
-  `Alias::check` returns `AliasConstraints`. It combines guards and
-  overlaps with the host type's boolean operators. Each `AliasCondition`
-  holds a literal or one host predicate. Use `resolve(std::convert::identity)`
-  for Rust booleans or `resolve(Bool::from_bool)` for Z3. The host supplies
-  the checkpoint path constraints separately.
-  Solve `conflict` under the checkpoint path constraints.
-  If it is feasible, report a conflict. If it is infeasible, check
-  `unknown` under the same constraints. Establish safety only when both
-  are infeasible and exploration is complete. A solver timeout leaves
-  the result unresolved.
+  `Alias::check` returns an `AliasResult` for one trace. For concrete
+  booleans, `result.is_safe()` returns `Some(true)`, `Some(false)` or `None`.
+  For symbolic checks, ignore `Safe`, record the path guard for `Conflict`
+  and mark the path unresolved for `Unknown`. For `ConflictIf(predicate)`,
+  conjoin the path guard with the predicate. A malformed trace yields
+  `Unknown` even when its prefix contains a conflict. The host tracks
+  incomplete exploration separately.
+
+  Check the combined conflicts under the checkpoint constraints first.
+  Only after ruling them out, check whether any unresolved path is
+  feasible. A solver timeout leaves the result unresolved.
+
   For `ManuallyDrop::drop`, follow `AccessEvent::Drop` with one ordered path.
   A read or another drop before full replacement conflicts. Use
   `AccessEvent::Reinitialize` only for whole-value replacement. A partial
@@ -887,8 +902,7 @@ evidence only for the same forward byte range.
   For `ptr::read` start with `Duplicate { is_copy, count: Some(1) }`.
   For `ptr::copy` pass the element count or `None` if unknown. Set
   `is_copy` from the pointee's `Copy` implementation. Use the default
-  alias state and check each path separately. Conjoin each path guard
-  with its conflict and unknown conditions before combining paths.
+  alias state and check each path separately under its guard.
 
   ```rust
   use safety_tags::spec::{AccessEvent::*, Alias, AliasState};
@@ -899,7 +913,7 @@ evidence only for the same forward byte range.
       ResultDropped,
   ];
   let result = Alias::check(AliasState::<bool>::default(), events);
-  assert!(result.conflict.resolve(std::convert::identity));
+  assert_eq!(result.is_safe(), Some(false));
   ```
 
   For one non-`Copy` element, `ResultReturned` or both drops on one path
@@ -925,7 +939,7 @@ with rustc and queries byte overlap only when the rule needs it.
 - `Pinned::<'a>(p)` rejects a provably null raw pointer. The VM lacks
   movement history for the lifetime, so a non-null address alone leaves
   the result unknown.
-- `NonVolatile::check_bound` returns `None` when volatility is unknown.
+- `NonVolatile::check` returns `None` when volatility is unknown.
   RAPx currently assumes nonvolatile memory.
 - `#[safety::requires(Writable::<T>(p, n))]` checks permission to write `n`
   elements of type `T`. The default count is one. Use `Writable(p)` or

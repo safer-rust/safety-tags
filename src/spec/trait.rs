@@ -16,20 +16,3 @@ impl Trait {
         }
     }
 }
-
-pub struct TraitEvidence {
-    pub copy: bool,
-    pub sized: bool,
-    pub declared: bool,
-}
-
-impl super::Trait {
-    pub fn check_evidence(name: &str, evidence: TraitEvidence) -> Option<bool> {
-        Trait::check(
-            name,
-            || evidence.copy,
-            || evidence.sized,
-            || evidence.declared,
-        )
-    }
-}

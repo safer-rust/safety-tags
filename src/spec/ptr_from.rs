@@ -19,15 +19,3 @@ impl PtrFrom {
         (owner == expected && root == Some(allocation)).then_some(remaining)
     }
 }
-
-pub struct PtrFromEvidence {
-    /// None means the transfer is known not to match. Return no evidence for unknown origin.
-    pub matching_shares: Option<usize>,
-    pub reconstructs_owner: bool,
-}
-
-impl super::PtrFrom {
-    pub fn check_evidence(evidence: PtrFromEvidence) -> bool {
-        PtrFrom::check(evidence.matching_shares, || evidence.reconstructs_owner)
-    }
-}

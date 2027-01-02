@@ -22,15 +22,3 @@ impl ValidTransmute {
         }
     }
 }
-
-pub struct ValidTransmuteEvidence {
-    pub identical: bool,
-    pub source: (Option<u64>, Bits),
-    pub destination: (Option<u64>, Bits),
-}
-
-impl super::ValidTransmute {
-    pub fn check_evidence(evidence: ValidTransmuteEvidence) -> Option<bool> {
-        ValidTransmute::check(evidence.identical, evidence.source, evidence.destination)
-    }
-}

@@ -6,7 +6,7 @@ impl IndicesInBound {
     pub fn check(selections: &[SliceSelection<usize>], len: usize) -> bool {
         selections
             .iter()
-            .all(|index| InBound::check_selection(index, len))
+            .all(|index| super::IndexInBound::check(index, len))
     }
 
     /// Checked when selecting a prefix of the index array.

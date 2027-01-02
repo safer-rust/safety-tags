@@ -159,7 +159,7 @@ fn string_requests_use_declared_length_and_nul_mode() {
 
 #[test]
 fn numeric_requests_keep_comparisons_and_missing_operands() {
-    assert!(ValidNum::check(RelOp::Lt, u8::MAX.wrapping_add(1), 1));
+    assert!(ValidNum::compare(RelOp::Lt, u8::MAX.wrapping_add(1), 1));
     let pred = NumericPredicate::new(ContractExpr::Const(4), RelOp::Lt, ContractExpr::Const(4));
     let p = Prop::new_atom(
         PropertyKind::ValidNum,
@@ -175,7 +175,7 @@ fn numeric_requests_keep_comparisons_and_missing_operands() {
                 rhs: 4,
                 exclusive_end,
             });
-            spec::ValidNum::check_all(args.condition.iter().map(|p| Some((p.op, pairs.next()?))))
+            spec::ValidNum::check(args.condition.iter().map(|p| Some((p.op, pairs.next()?))))
         })
     };
     assert_eq!(check(false, 2), Some(false));
@@ -188,9 +188,9 @@ fn partial_checks_preserve_unknown_state() {
     use safety_tags::spec::Contains;
     let check = |kind, args, known| {
         Prop::new_atom(kind, args).check(|request| match request {
-            CheckRequest::Opened(a) => spec::Opened::check_bound(&a, |_| (false, known)),
-            CheckRequest::Pinned(a) => spec::Pinned::check_bound(&a, |_| (false, known)),
-            CheckRequest::NonVolatile(a) => spec::NonVolatile::check_bound(&a, |_| known),
+            CheckRequest::Opened(_) => spec::Opened::check(false, known),
+            CheckRequest::Pinned(_) => spec::Pinned::check(false, known),
+            CheckRequest::NonVolatile(_) => spec::NonVolatile::check(known),
             _ => panic!("unexpected form"),
         })
     };
@@ -218,10 +218,9 @@ fn partial_checks_preserve_unknown_state() {
         let prop = Prop::new_atom(kind, vec![Arg::Ty(1)]);
         assert_eq!(
             prop.check(|request| match request {
-                CheckRequest::AtomicUpdate(a) =>
-                    spec::AtomicUpdate::check_bound(&a, Contains::Maybe, true, false),
-                CheckRequest::NoInternalMut(a) =>
-                    Some(spec::NoInternalMut::check_bound(&a, false, true)),
+                CheckRequest::AtomicUpdate(_) =>
+                    spec::AtomicUpdate::check(Contains::Maybe, || true, || false),
+                CheckRequest::NoInternalMut(_) => Some(spec::NoInternalMut::check(false, || true)),
                 _ => panic!("unexpected form"),
             }),
             expected
@@ -305,26 +304,21 @@ fn bound_scalar_checks_receive_the_declared_operands() {
 
 #[test]
 fn bound_memory_checks_distinguish_storage_lifetime_and_coverage() {
-    use safety_tags::{
-        intrinsic::{Allocation, Initialized},
-        spec::{AliveArgs, AllocatedArgs, InitArgs},
-    };
+    use safety_tags::intrinsic::{Allocation, Initialized};
     let check = |kind, args| {
         Prop::new_atom(kind, args).check(|request| match request {
-            CheckRequest::Alive(AliveArgs::Storage(a)) => {
+            CheckRequest::Alive(a) => {
                 assert_eq!(a.p, &n(100));
-                spec::Alive::check(false, Some(true))
-            }
-            CheckRequest::Alive(AliveArgs::Lifetime(a)) => {
                 let count = match a.n {
                     None => Some(1),
                     Some(ContractExpr::Const(n)) => Some(*n),
                     _ => None,
                 };
                 let dangling = a.n.is_some();
-                spec::Alive::check_range(count, dangling, Some(!dangling), None)
+                let outlives = a.lifetime.is_none().then_some(true);
+                spec::Alive::check(dangling, Some(!dangling), outlives, count)
             }
-            CheckRequest::Allocated(AllocatedArgs::Pointer(a)) => {
+            CheckRequest::Allocated(a) if a.t.is_none() => {
                 assert_eq!(a.p, &n(100));
                 Some(spec::Allocated::check_bytes(
                     Allocation::Region {
@@ -334,7 +328,7 @@ fn bound_memory_checks_distinguish_storage_lifetime_and_coverage() {
                     4,
                 ))
             }
-            CheckRequest::Init(InitArgs::Pointer(a)) => {
+            CheckRequest::Init(a) if a.t.is_none() => {
                 assert_eq!(a.p, &n(100));
                 Some(spec::Init::check(
                     &Initialized {
@@ -374,12 +368,11 @@ fn bound_memory_checks_distinguish_storage_lifetime_and_coverage() {
 
 #[test]
 fn bound_overlap_checks_use_the_selected_extent() {
-    use safety_tags::spec::{NonOverlapArgs, NonOverlapIndicesEvidence};
+    use safety_tags::spec::{NonOverlapArgs, NonOverlapEvidence};
     let address = |p: &Arg| match p.expr()? {
         ContractExpr::Const(n) => u64::try_from(*n).ok(),
         _ => None,
     };
-    let size = |t: &u8| Some(u64::from(*t));
     let ranges = || {
         vec![
             IndexRange {
@@ -394,28 +387,22 @@ fn bound_overlap_checks_use_the_selected_extent() {
     };
     let check = |kind, args| {
         Prop::new_atom(kind, args).check(|request| match request {
-            CheckRequest::NonOverlap(NonOverlapArgs::Pointers(a)) => Some(
-                spec::NonOverlap::check_bytes(address(a.left)?, 1, address(a.right)?, 1),
-            ),
-            CheckRequest::NonOverlap(NonOverlapArgs::TypedPointers(a)) => {
-                spec::NonOverlap::check_arrays(address(a.left)?, address(a.right)?, size(&a.t)?, 1)
-            }
-            CheckRequest::NonOverlap(NonOverlapArgs::Elements(a)) => {
-                let ContractExpr::Const(n) = a.n else {
-                    return None;
+            CheckRequest::NonOverlap(NonOverlapArgs::Pointers(a)) => {
+                let count = match a.n {
+                    None => 1,
+                    Some(ContractExpr::Const(n)) => (*n).try_into().ok()?,
+                    _ => return None,
                 };
-                spec::NonOverlap::check_arrays(
-                    address(a.left)?,
-                    address(a.right)?,
-                    size(&a.t)?,
-                    (*n).try_into().ok()?,
-                )
+                spec::NonOverlap::check(&NonOverlapEvidence::Arrays {
+                    left: address(a.left)?,
+                    right: address(a.right)?,
+                    element_size: u64::from(a.t.unwrap_or(1)),
+                    count,
+                })
             }
             CheckRequest::NonOverlap(NonOverlapArgs::Indices(a)) => {
                 assert_eq!(a.indices, &n(0));
-                Some(spec::NonOverlap::check_indices(
-                    &NonOverlapIndicesEvidence::Indices(ranges()),
-                ))
+                spec::NonOverlap::check(&NonOverlapEvidence::Indices(ranges()))
             }
             CheckRequest::IndicesDisjoint(a) => {
                 let ranges = ranges();
@@ -442,10 +429,23 @@ fn bound_overlap_checks_use_the_selected_extent() {
     };
     assert_eq!(check(PropertyKind::NonOverlap, vec![n(0)]), Some(true));
     assert_eq!(
-        spec::NonOverlap::check_arrays(4, 4, 0, u64::MAX),
+        spec::NonOverlap::check(&NonOverlapEvidence::Arrays {
+            left: 4,
+            right: 4,
+            element_size: 0,
+            count: u64::MAX
+        }),
         Some(true)
     );
-    assert_eq!(spec::NonOverlap::check_arrays(4, 8, 2, 1 << 63), None);
+    assert_eq!(
+        spec::NonOverlap::check(&NonOverlapEvidence::Arrays {
+            left: 4,
+            right: 8,
+            element_size: 2,
+            count: 1 << 63
+        }),
+        None
+    );
     assert_eq!(
         check(PropertyKind::IndicesDisjoint, vec![n(0), n(1)]),
         Some(true)

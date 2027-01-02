@@ -5,8 +5,8 @@ use safety_tags::{
     intrinsic::Allocation,
     ir::{ContractExpr, Property, PropertyArg},
     spec::{
-        Allocated, AllocatedArgs, AllocatedEvidence, CheckRequest, InBoundArgs, InBoundSliceArgs,
-        IndexInBound, SliceSelection,
+        Allocated, AllocatedEvidence, CheckRequest, InBoundArgs, InBoundSliceArgs, IndexInBound,
+        SliceSelection,
     },
 };
 
@@ -191,36 +191,28 @@ fn check(request: CheckRequest<'_, u8, u8, u8>) -> Option<bool> {
             Some(spec::Size::check_bytes(size(&args.t)?, count(args.bytes)?))
         }
         CheckRequest::InBound(InBoundArgs::Pointer(args)) => {
-            Some(spec::InBound::check_pointer(allocation(args.p)?, 1, false))
-        }
-        CheckRequest::InBound(InBoundArgs::TypedPointer(args)) => {
             let n = resolved_count(args.count, args.count_default)?;
-            Some(spec::InBound::check_typed_pointer(
-                allocation(args.p)?,
-                size(&args.t)?,
-                n,
-                false,
-            ))
+            Some(spec::InBound::check(spec::InBoundInput::Pointer {
+                region: allocation(args.p)?,
+                element_size: u64::from(args.t.unwrap_or(1)),
+                count: n,
+                backward: false,
+            }))
         }
         CheckRequest::InBound(InBoundArgs::Slice(args)) => {
             let len = (number(args.slice)? == 100).then_some(4)?;
-            Some(spec::InBound::check_selection(&index(args.index)?, len))
+            Some(spec::InBound::check(spec::InBoundInput::Slice {
+                selection: &index(args.index)?,
+                len,
+            }))
         }
-        CheckRequest::Allocated(AllocatedArgs::Elements(args)) => {
-            let n = resolved_count(args.n, args.n_default)?;
-            Some(Allocated::check_elements(
-                allocation(args.p)?,
-                size(&args.t)?,
-                n,
-            ))
-        }
-        CheckRequest::Allocated(AllocatedArgs::Allocator(args)) => {
+        CheckRequest::Allocated(args) => {
             let n = resolved_count(args.n, args.n_default)?;
             let region = match args.allocator {
-                "Global" => allocation(args.p)?,
+                None | Some("Global") => allocation(args.p)?,
                 _ => Allocation::Rejected,
             };
-            Some(Allocated::check_elements(region, size(&args.t)?, n))
+            Some(Allocated::check(region, u64::from(args.t.unwrap_or(1)), n))
         }
         _ => None,
     }
@@ -313,8 +305,16 @@ fn inbound_index_access_recovers_the_declared_slice_form() {
         size_bytes: 16,
         offset_bytes: 16,
     };
-    assert!(spec::InBound::check_typed_pointer(end, 4, 4, true));
-    assert!(!spec::InBound::check_typed_pointer(end, 4, 1 << 62, true));
+    let backward = |count| {
+        spec::InBound::check(spec::InBoundInput::Pointer {
+            region: end,
+            element_size: 4,
+            count,
+            backward: true,
+        })
+    };
+    assert!(backward(4));
+    assert!(!backward(1 << 62));
 }
 
 #[test]
@@ -414,11 +414,11 @@ fn external_host_checks_declared_allocation_operands() {
     for (count, expected) in [(4, true), (5, false)] {
         let contract = property(count);
         let request = CheckRequest::from_property(&contract).unwrap();
-        let CheckRequest::Allocated(AllocatedArgs::Allocator(args)) = &request else {
+        let CheckRequest::Allocated(args) = &request else {
             panic!("expected Allocated request");
         };
         assert_eq!(
-            range(args.p, args.t, args.n, args.n_default)
+            range(args.p, args.t.unwrap(), args.n, args.n_default)
                 .unwrap()
                 .check_symbolic(&Concrete),
             Some(expected)
@@ -432,24 +432,26 @@ fn external_host_checks_declared_allocation_operands() {
             PropertyArg::Ty(4),
         ],
     );
-    let args = Allocated::from_property(&default_count).unwrap();
-    let AllocatedArgs::Elements(elements) = &args else {
-        panic!("expected the elements form");
-    };
+    let elements = Allocated::from_property(&default_count).unwrap();
     assert_eq!(elements.n_default, 1);
     assert!(elements.n.is_none());
     assert_eq!(default_count.check(check), Some(true));
     assert_eq!(
-        range(elements.p, elements.t, elements.n, elements.n_default)
-            .unwrap()
-            .check_symbolic(&Concrete),
+        range(
+            elements.p,
+            elements.t.unwrap(),
+            elements.n,
+            elements.n_default
+        )
+        .unwrap()
+        .check_symbolic(&Concrete),
         Some(true)
     );
 }
 
 #[test]
 fn storage_conditions_guard_allocation_and_initialized_prefix() {
-    use safety_tags::spec::{EvidenceBool, InitArgs, InitEvidence};
+    use safety_tags::spec::{EvidenceBool, InitEvidence};
 
     struct Storage {
         live: EvidenceBool<bool>,
@@ -462,7 +464,7 @@ fn storage_conditions_guard_allocation_and_initialized_prefix() {
             p.check_using(
                 || true,
                 |request| match request {
-                    CheckRequest::Allocated(AllocatedArgs::Pointer(_)) => AllocatedEvidence {
+                    CheckRequest::Allocated(a) if a.t.is_none() => AllocatedEvidence {
                         storage_accepted: self.live,
                         base: 100,
                         size: 4,
@@ -470,7 +472,7 @@ fn storage_conditions_guard_allocation_and_initialized_prefix() {
                         access_bytes: self.count,
                     }
                     .check_symbolic(&Concrete),
-                    CheckRequest::Init(InitArgs::Pointer(_)) => InitEvidence {
+                    CheckRequest::Init(a) if a.t.is_none() => InitEvidence {
                         live: self.live,
                         maybe_uninit: self.maybe_uninit,
                         initialized: 4,
@@ -552,7 +554,7 @@ fn allocation_query_preserves_identity_and_unknown_storage() {
         _ => None,
     };
     let bytes = |p, n| lookup(p).map(|region| Allocated::check_bytes(region, n));
-    let elements = |p, size, n| lookup(p).map(|region| Allocated::check_elements(region, size, n));
+    let elements = |p, size, n| lookup(p).map(|region| Allocated::check(region, size, n));
     assert_eq!(bytes((1, 16), 0), Some(true));
     assert_eq!(bytes((2, 16), 0), Some(false));
     assert_eq!(bytes((3, 16), 0), None);
@@ -659,10 +661,6 @@ fn byte_regions_and_slice_indices_have_different_empty_range_rules() {
 
 #[test]
 fn owning_signatures_accept_evidence_on_the_selected_form() {
-    use safety_tags::{
-        ownership::{Origin, Ownership, Storage},
-        spec::OwningEvidence,
-    };
     let pointer = PropertyArg::Expr(ContractExpr::Const(100));
     let ty = PropertyArg::Ty(4);
     let count = PropertyArg::Expr(ContractExpr::Const(2));
@@ -679,20 +677,8 @@ fn owning_signatures_accept_evidence_on_the_selected_form() {
                     let CheckRequest::Owning(args) = request else {
                         return None;
                     };
-                    let evidence = OwningEvidence {
-                        dead,
-                        elements_own_pointees: true,
-                        ownership: Ownership {
-                            storage: Storage::Raw,
-                            origin: Origin::Unresolved,
-                            field_invariant: false,
-                            declared_owner: false,
-                            manually_drop: false,
-                        },
-                        competing_owner: false,
-                    };
-                    assert_eq!(number(args.target().expr()?)?, 100);
-                    spec::Owning::check_evidence(evidence)
+                    assert_eq!(number(args.p.expr()?)?, 100);
+                    spec::Owning::check(dead, || true, || unreachable!())
                 },
             );
             assert_eq!(result, Some(!dead));
@@ -781,10 +767,8 @@ fn bounded_string_checks_reject_incomplete_symbolic_reads() {
 #[test]
 fn declared_allocator_and_count_reach_the_memory_query() {
     let p = property(4);
-    let AllocatedArgs::Allocator(args) = Allocated::from_property(&p).unwrap() else {
-        panic!("missing allocator")
-    };
-    assert_eq!(args.allocator, "Global");
+    let args = Allocated::from_property(&p).unwrap();
+    assert_eq!(args.allocator, Some("Global"));
     assert_eq!(args.p.expr(), Some(&ContractExpr::Const(100)));
     assert_eq!(p.check(check), Some(true));
     assert_eq!(property(u128::MAX).check(check), None);
@@ -819,7 +803,7 @@ fn numeric_checks_respect_exclusive_ends_and_missing_operands() {
             })
         };
         assert_eq!(
-            spec::ValidNum::check_all(args.condition.iter().map(|p| Some((p.op, resolve(p)?)))),
+            spec::ValidNum::check(args.condition.iter().map(|p| Some((p.op, resolve(p)?)))),
             Some(exclusive_end)
         );
         let mut one = Some(ComparisonOperands {
@@ -828,7 +812,7 @@ fn numeric_checks_respect_exclusive_ends_and_missing_operands() {
             exclusive_end,
         });
         assert_eq!(
-            spec::ValidNum::check_all(args.condition.iter().map(|p| Some((p.op, one.take()?)))),
+            spec::ValidNum::check(args.condition.iter().map(|p| Some((p.op, one.take()?)))),
             None
         );
     }
@@ -836,7 +820,7 @@ fn numeric_checks_respect_exclusive_ends_and_missing_operands() {
 
 #[test]
 fn initialized_elements_use_the_declared_type_count_and_prefix() {
-    use safety_tags::{intrinsic::Initialized, spec::InitArgs};
+    use safety_tags::intrinsic::Initialized;
     let contract = Property::<u8, u8, u8>::new_atom(
         PropertyKind::Init,
         vec![
@@ -845,12 +829,11 @@ fn initialized_elements_use_the_declared_type_count_and_prefix() {
             PropertyArg::Expr(ContractExpr::Const(2)),
         ],
     );
-    let Some(CheckRequest::Init(InitArgs::Elements(args))) = CheckRequest::from_property(&contract)
-    else {
+    let Some(CheckRequest::Init(args)) = CheckRequest::from_property(&contract) else {
         panic!("missing Init elements")
     };
     assert_eq!(args.p.expr(), Some(&ContractExpr::Const(100)));
-    assert_eq!(args.t, 4);
+    assert_eq!(args.t, Some(4));
     let check = |live, maybe_uninit, initialized| {
         let count = resolved_count(args.n, args.n_default)?;
         Some(spec::Init::check(
@@ -939,27 +922,21 @@ fn simd_reductions_require_zero_or_all_ones_in_each_lane() {
     assert_eq!(ValidSimdMask::check_lanes(&[], &0, &255, i32::eq), None);
 }
 
-const NO_CONFLICT: (bool, bool) = (false, false);
-const CONFLICT: (bool, bool) = (true, false);
-const UNKNOWN: (bool, bool) = (false, true);
-
-fn outcome(c: spec::AliasConstraints<bool>) -> (bool, bool) {
-    (
-        c.conflict.resolve(std::convert::identity),
-        c.unknown.resolve(std::convert::identity),
-    )
-}
+const NO_CONFLICT: Option<bool> = Some(true);
+const CONFLICT: Option<bool> = Some(false);
+const UNKNOWN: Option<bool> = None;
 
 fn duplicate(
     is_copy: bool,
     count: Option<u64>,
     events: Vec<spec::AccessEvent<bool>>,
-) -> (bool, bool) {
+) -> Option<bool> {
     let start = spec::AccessEvent::Duplicate { is_copy, count };
-    outcome(spec::Alias::check(
+    spec::Alias::check(
         spec::AliasState::default(),
         std::iter::once(start).chain(events),
-    ))
+    )
+    .is_safe()
 }
 
 #[test]
@@ -984,15 +961,12 @@ fn a_read_requires_evidence_about_the_source_and_result() {
     assert_eq!(check(vec![]), UNKNOWN);
 }
 
-fn borrow(current: spec::Access, access: spec::Access, condition: bool) -> (bool, bool) {
+fn borrow(current: spec::Access, access: spec::Access, condition: bool) -> Option<bool> {
     let state = spec::AliasState {
         pointer_access: None,
         other_aliases: vec![(access, condition)],
     };
-    outcome(spec::Alias::check(
-        state,
-        [spec::AccessEvent::Borrow(current)],
-    ))
+    spec::Alias::check(state, [spec::AccessEvent::Borrow(current)]).is_safe()
 }
 
 #[test]
@@ -1004,7 +978,7 @@ fn overlapping_shared_views_are_compatible() {
 #[test]
 fn disjoint_views_do_not_conflict() {
     use spec::Access::{Exclusive, Shared};
-    let overlap = spec::Alias::ranges_overlap(0, 4, 4, 4);
+    let overlap = !spec::NonOverlap::check_bytes(0, 4, 4, 4);
     for view in [Shared, Exclusive] {
         for access in [Shared, Exclusive] {
             assert_eq!(borrow(view, access, overlap), NO_CONFLICT);
@@ -1033,16 +1007,15 @@ fn ownership_transfer_excludes_access_through_the_old_pointer() {
     use spec::{Access, AccessEvent::*, Alias};
     let check = |events: Vec<_>| {
         let start = Borrow(Access::Exclusive);
-        !Alias::check(
+        Alias::check(
             spec::AliasState::default(),
             std::iter::once(start).chain(events),
         )
-        .conflict
-        .resolve(std::convert::identity)
+        .is_safe()
     };
-    assert!(check(vec![]));
+    assert_eq!(check(vec![]), NO_CONFLICT);
     for event in [Read(true), Write(true), Escape(true)] {
-        assert!(!check(vec![event]));
+        assert_eq!(check(vec![event]), CONFLICT);
     }
-    assert!(check(vec![Read(false)]));
+    assert_eq!(check(vec![Read(false)]), NO_CONFLICT);
 }

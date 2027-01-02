@@ -1,5 +1,5 @@
 use super::helpers::order_predicates;
-use super::{InBound, IndexInBound};
+use super::{InBound, IndexInBound, SliceSelection};
 use crate::formula::Logic;
 
 order_predicates! {
@@ -27,7 +27,12 @@ order_predicates! {
 impl IndexInBound {
     /// Check a normalized element or half-open range against the slice length.
     pub fn check(index: &super::SliceSelection<usize>, len: usize) -> bool {
-        InBound::check_selection(index, len)
+        match *index {
+            SliceSelection::Element(index) => Self::check_index(index, len),
+            SliceSelection::Range { start, end } => {
+                Self::check_half_open(start, end.unwrap_or(len), len)
+            }
+        }
     }
 
     /// Checked when a normalized range index selects elements from a slice.

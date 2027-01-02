@@ -34,30 +34,3 @@ impl Owning {
         (ownership.declared_owner || trusted).then_some(true)
     }
 }
-
-pub struct OwningEvidence {
-    pub dead: bool,
-    pub elements_own_pointees: bool,
-    pub ownership: Ownership,
-    pub competing_owner: bool,
-}
-
-impl Owning {
-    pub fn check_evidence(evidence: OwningEvidence) -> Option<bool> {
-        Self::check(
-            evidence.dead,
-            || evidence.elements_own_pointees,
-            || (evidence.ownership, evidence.competing_owner),
-        )
-    }
-}
-
-impl<'a, T, D, R> super::OwningArgs<'a, T, D, R> {
-    pub fn target(&self) -> &'a crate::ir::PropertyArg<T, D, R> {
-        match self {
-            Self::Pointer(args) => args.p,
-            Self::TypedPointer(args) => args.p,
-            Self::Elements(args) => args.p,
-        }
-    }
-}

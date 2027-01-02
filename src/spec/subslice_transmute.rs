@@ -46,33 +46,3 @@ impl SubsliceTransmute {
         Some(widths.0 != 0 && widths.1 != 0)
     }
 }
-
-impl super::SubsliceTransmute {
-    pub fn check_evidence<T: Copy + Eq>(evidence: SubsliceTransmuteEvidence<T>) -> Option<bool> {
-        SubsliceTransmute::check(
-            Some(evidence.source),
-            Some(evidence.destination),
-            evidence.licensed,
-            |_, _| evidence.simd_lane,
-            |_| evidence.unrestricted,
-            |ty| {
-                if *ty == evidence.source {
-                    evidence.source_size
-                } else {
-                    evidence.destination_size
-                }
-            },
-        )
-    }
-}
-
-/// Resolved element types, including any destination licensed by the allocation.
-pub struct SubsliceTransmuteEvidence<T> {
-    pub source: T,
-    pub destination: T,
-    pub licensed: Option<T>,
-    pub simd_lane: bool,
-    pub unrestricted: bool,
-    pub source_size: Option<u64>,
-    pub destination_size: Option<u64>,
-}

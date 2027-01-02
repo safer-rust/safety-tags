@@ -1,6 +1,6 @@
 use super::ValidString;
 use crate::formula::Logic;
-use crate::ir::{ContractExpr, PropertyArg};
+use crate::ir::ContractExpr;
 use crate::strings::Utf8Input;
 
 impl ValidString {
@@ -40,21 +40,14 @@ impl ValidString {
 }
 
 impl<'a, T, D, R> super::ValidStringArgs<'a, T, D, R> {
-    pub fn target(&self) -> &'a PropertyArg<T, D, R> {
-        match self {
-            Self::Iterator(args) => args.p,
-            Self::Bytes(args) => args.p,
-        }
-    }
-
     /// A missing byte count selects iterator order only for the iterator form.
     pub fn input<N>(
         &self,
         length: impl FnOnce(&ContractExpr<T, D>) -> Option<N>,
     ) -> Option<Utf8Input<N>> {
-        match self {
-            Self::Iterator(_) => Some(Utf8Input::Iterator),
-            Self::Bytes(args) => Some(Utf8Input::Bytes(length(args.n)?)),
+        match self.n {
+            None => Some(Utf8Input::Iterator),
+            Some(n) => Some(Utf8Input::Bytes(length(n)?)),
         }
     }
 }

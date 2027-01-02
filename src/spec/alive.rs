@@ -20,12 +20,23 @@ pub struct AliveLifetimeEvidence<I> {
 }
 
 impl Alive {
-    fn combine(storage: Option<bool>, lifetime: Option<bool>) -> Option<bool> {
-        match (storage, lifetime) {
-            (Some(false), _) | (_, Some(false)) => Some(false),
-            (Some(true), Some(true)) => Some(true),
-            _ => None,
+    /// Check storage and lifetime evidence for all three forms of `Alive`.
+    /// Pass `Some(true)` when no lifetime is required and `Some(1)` when
+    /// the count is omitted. `None` denotes missing evidence. An empty range
+    /// is always valid, so a failed obligation needs a known nonzero count.
+    pub fn check(
+        dangling: bool,
+        live: Option<bool>,
+        outlives: Option<bool>,
+        count: Option<u128>,
+    ) -> Option<bool> {
+        if count == Some(0) {
+            return Some(true);
         }
+        if dangling || live == Some(false) || outlives == Some(false) {
+            return count.map(|_| false);
+        }
+        Some(live? && outlives?)
     }
 
     fn storage_condition<L: Logic>(
@@ -41,19 +52,13 @@ impl Alive {
             StorageEvidence::LiveIfNonNull(_) => Some(true),
             StorageEvidence::Unknown => None,
         };
-        match Self::combine(Self::check(evidence.dangling, live), lifetime)? {
+        match Self::check(evidence.dangling, live, lifetime, Some(1))? {
             false => Some(!logic.truth()),
             true => Some(match evidence.storage {
                 StorageEvidence::LiveIfNonNull(base) => !logic.equal(&base, &logic.zero()),
                 _ => logic.truth(),
             }),
         }
-    }
-
-    /// Current storage liveness for `Alive(p)`. A known dangling pointer fails
-    /// even without allocation evidence. Unknown storage stays unknown.
-    pub fn check(dangling: bool, storage_live: Option<bool>) -> Option<bool> {
-        if dangling { Some(false) } else { storage_live }
     }
 
     /// Additional obligation for `Alive::<'a>(p)` or an escaping reference.
@@ -131,24 +136,6 @@ impl super::Alive {
             Some(0) => Some(logic.truth()),
             Some(_) => Self::storage_condition(logic, evidence.storage, evidence.outlives),
             None => None,
-        }
-    }
-
-    /// Omitted counts mean one. An unresolved count may still be zero.
-    pub fn check_range(
-        count: Option<u128>,
-        dangling: bool,
-        live: Option<bool>,
-        outlives: Option<bool>,
-    ) -> Option<bool> {
-        if count == Some(0) {
-            return Some(true);
-        }
-        let holds = Self::combine(Self::check(dangling, live), outlives);
-        if count.is_none() {
-            holds.filter(|valid| *valid)
-        } else {
-            holds
         }
     }
 

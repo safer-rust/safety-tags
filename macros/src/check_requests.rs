@@ -22,8 +22,6 @@ struct Form {
     params: Vec<Parameter>,
     lowered: bool,
     infer_pointee: bool,
-    check_links: String,
-    variant: Option<Ident>,
     tag: Ident,
 }
 
@@ -142,40 +140,6 @@ impl Parse for Form {
                 ));
             }
         }
-        input.parse::<Token![=>]>()?;
-        let check_link = |input: ParseStream<'_>| -> Result<String> {
-            let tag: Ident = input.parse()?;
-            if tag != kind {
-                return Err(syn::Error::new(
-                    tag.span(),
-                    "check must belong to the declared tag",
-                ));
-            }
-            input.parse::<Token![::]>()?;
-            let method: Ident = input.parse()?;
-            Ok(format!("[`{tag}::{method}`]"))
-        };
-        let check_links = if input.peek(syn::token::Bracket) {
-            let checks;
-            bracketed!(checks in input);
-            let mut links = vec![check_link(&checks)?];
-            while !checks.is_empty() {
-                checks.parse::<Token![,]>()?;
-                if checks.is_empty() {
-                    break;
-                }
-                links.push(check_link(&checks)?);
-            }
-            links.join(", ")
-        } else {
-            check_link(input)?
-        };
-        let variant = if input.peek(Token![as]) {
-            input.parse::<Token![as]>()?;
-            Some(input.parse()?)
-        } else {
-            None
-        };
         input.parse::<Token![;]>()?;
         Ok(Self {
             signature,
@@ -183,8 +147,6 @@ impl Parse for Form {
             params,
             lowered,
             infer_pointee,
-            check_links,
-            variant,
             tag: kind,
         })
     }
@@ -265,6 +227,28 @@ impl Parse for Catalog {
     }
 }
 
+// Keep the conventional pointer names. Other variants follow the target names.
+fn target_variant(targets: &[&Ident]) -> Ident {
+    match targets {
+        [] => format_ident!("Default"),
+        [p] if *p == "p" => format_ident!("Pointer"),
+        [left, right] if *left == "left" && *right == "right" => format_ident!("Pointers"),
+        _ => {
+            let mut name = String::new();
+            for target in targets {
+                for word in target.to_string().split('_') {
+                    let mut chars = word.chars();
+                    if let Some(first) = chars.next() {
+                        name.extend(first.to_uppercase());
+                        name.push_str(chars.as_str());
+                    }
+                }
+            }
+            format_ident!("{name}")
+        }
+    }
+}
+
 pub(super) fn expand(input: TokenStream) -> Result<TokenStream> {
     let catalog: Catalog = syn::parse2(input)?;
     let mut views = Vec::new();
@@ -298,14 +282,14 @@ pub(super) fn expand(input: TokenStream) -> Result<TokenStream> {
             .map(Ident::to_string)
             .collect::<Vec<_>>()
             .join(" | ");
+        let check = format!("[`{kind}::check`]");
         let mut signatures = Vec::new();
         let mut shapes = Vec::new();
         let mut names = Vec::new();
         let mut lowerings = Vec::new();
         for form in &forms {
             let signature = &form.signature;
-            let checks = &form.check_links;
-            signatures.push(quote!(#[doc = concat!("\n\n`", #signature, "` → ", #checks)]));
+            signatures.push(quote!(#[doc = concat!("\n\n`", #signature, "` → ", #check)]));
             let operands = form.params.iter().map(|p| {
                 let role = &p.role;
                 let name = p.name.to_string();
@@ -357,19 +341,22 @@ pub(super) fn expand(input: TokenStream) -> Result<TokenStream> {
         let args_type = format_ident!("{}Args", kind);
         let mut groups = BTreeMap::<_, Vec<_>>::new();
         for (index, form) in forms.iter().enumerate() {
-            let variant = form.variant.clone();
-            groups.entry(variant).or_default().push((index, form));
+            let targets = form
+                .params
+                .iter()
+                .filter(|p| p.role == "Target")
+                .map(|p| &p.name)
+                .collect::<Vec<_>>();
+            groups
+                .entry((form.lowered, targets))
+                .or_default()
+                .push((index, form));
         }
-        let named_views = !groups.contains_key(&None);
-        if !named_views && groups.len() > 1 {
-            return Err(syn::Error::new(
-                kind.span(),
-                "each overload needs a named variant",
-            ));
-        }
+        let named_views = groups.len() > 1;
         let mut form_variants = Vec::new();
         let mut form_routes = Vec::new();
-        for (view, group) in groups {
+        for ((lowered, targets), group) in groups {
+            let view = named_views.then(|| target_variant(&targets));
             let view = view.as_ref();
             let forms: Vec<_> = group.iter().map(|(_, form)| *form).collect();
             let canonical = forms.iter().max_by_key(|form| form.params.len()).unwrap();
@@ -378,16 +365,9 @@ pub(super) fn expand(input: TokenStream) -> Result<TokenStream> {
                 Some(name) => format_ident!("{}{}Args", kind, name),
                 None => args_type.clone(),
             };
-            let checks = &canonical.check_links;
-            if forms.iter().any(|form| form.lowered != canonical.lowered) {
-                return Err(syn::Error::new(
-                    view_type.span(),
-                    "a shared view requires the same lowering",
-                ));
-            }
             if let Some(view) = view {
                 form_variants.push(quote! {
-                    #[doc = concat!("See ", #checks, ".")]
+                    #[doc = concat!("See ", #check, ".")]
                     #view(#view_type<'a, T, D, R>)
                 });
             }
@@ -395,7 +375,7 @@ pub(super) fn expand(input: TokenStream) -> Result<TokenStream> {
             let mut bindings = Vec::new();
             let mut initializers = Vec::new();
             let mut names = BTreeMap::new();
-            if canonical.lowered || !canonical.params.iter().any(|p| p.role == "Target") {
+            if lowered || targets.is_empty() {
                 fields.push(quote!(__types: std::marker::PhantomData<(&'a T, &'a D, &'a R)>));
                 initializers.push(quote!(__types: std::marker::PhantomData));
             }
@@ -408,7 +388,7 @@ pub(super) fn expand(input: TokenStream) -> Result<TokenStream> {
                         "duplicate parameter",
                     ));
                 }
-                let (field, field_type, getter) = operand_binding(parameter, canonical.lowered)?;
+                let (field, field_type, getter) = operand_binding(parameter, lowered)?;
                 let mut optional = false;
                 let mut declared_default = None;
                 for form in &forms {
@@ -457,7 +437,7 @@ pub(super) fn expand(input: TokenStream) -> Result<TokenStream> {
                 }
             }
             views.push(quote! {
-                #[doc = concat!("Bound operands for [`", stringify!(#kind), "`]. See ", #checks, ".")]
+                #[doc = concat!("Bound operands for [`", stringify!(#kind), "`]. See ", #check, ".")]
                 pub struct #view_type<'a, T, D, R> {
                     #(#fields,)*
                 }
