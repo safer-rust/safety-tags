@@ -743,24 +743,6 @@
         "T",
         "count"
       ]
-    },
-    {
-      "any": [
-        {
-          "tag": "Trait",
-          "kind": "option",
-          "args": [
-            "T",
-            "Copy"
-          ]
-        },
-        {
-          "tag": "Alias",
-          "args": [
-            "src"
-          ]
-        }
-      ]
     }
   ],
   "core::intrinsics::copy::copy": [
@@ -1346,24 +1328,6 @@
       ]
     },
     {
-      "any": [
-        {
-          "tag": "Trait",
-          "kind": "option",
-          "args": [
-            "T",
-            "Copy"
-          ]
-        },
-        {
-          "tag": "Alias",
-          "args": [
-            "src"
-          ]
-        }
-      ]
-    },
-    {
       "tag": "ValidPtr",
       "args": [
         "dst",
@@ -1737,7 +1701,7 @@
     {
       "tag": "ValidPtr",
       "args": [
-        "dst",
+        "dest",
         "T",
         "count"
       ]
@@ -1745,7 +1709,7 @@
     {
       "tag": "Align",
       "args": [
-        "dst",
+        "dest",
         "T"
       ]
     }
@@ -2064,14 +2028,14 @@
     {
       "tag": "ValidPtr",
       "args": [
-        "other",
+        "with",
         "T"
       ]
     },
     {
       "tag": "Align",
       "args": [
-        "other",
+        "with",
         "T"
       ]
     }
@@ -2454,7 +2418,7 @@
     {
       "tag": "ValidPtr",
       "args": [
-        "dst",
+        "dest",
         "T",
         "count"
       ]
@@ -2462,7 +2426,7 @@
     {
       "tag": "Align",
       "args": [
-        "dst",
+        "dest",
         "T"
       ]
     }
@@ -2948,7 +2912,7 @@
     {
       "tag": "ValidPtr",
       "args": [
-        "dst",
+        "dest",
         "T",
         "count"
       ]
@@ -2956,7 +2920,7 @@
     {
       "tag": "Align",
       "args": [
-        "dst",
+        "dest",
         "T"
       ]
     }
@@ -3281,14 +3245,14 @@
     {
       "tag": "ValidPtr",
       "args": [
-        "other",
+        "with",
         "T"
       ]
     },
     {
       "tag": "Align",
       "args": [
-        "other",
+        "with",
         "T"
       ]
     }
