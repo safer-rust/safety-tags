@@ -832,7 +832,17 @@ evidence only for the same forward byte range.
   `Alias(src)` for `dst.copy_from(src, count)` and `Alias(self)` for
   `self.copy_to(dst, count)`. At each checkpoint, collect the facts about existing aliases
   and explore later accesses on each continuation. Call
-  `Alias::check_accesses(logic, facts, view, events)` even if either list is empty.
+  `Alias::check_accesses(current, initial_state, future_accesses)`
+  even if either list is empty. Set `current` to the permission being requested. Put the
+  source and competing references in `initial_state`, and independent
+  later reads and writes in `future_accesses`.
+
+  For example, when creating `&mut *p` while a shared `&u32` remains live,
+  `current` is `Access::Exclusive`. The shared reference contributes
+  `AliasFact::Shared { overlaps: Some(overlap), freeze: true }` to
+  `initial_state`. A later write through a separate pointer contributes an
+  `AccessEvent` with `AccessKind::Write` and its own guard and overlap predicate.
+  The host can keep both overlap predicates symbolic.
   Use `AliasFact::Source` for the permission granted by a source reference.
   A shared source cannot grant exclusive access. For a returned view with
   no backing borrow, field protection or caller obligation, use
@@ -859,17 +869,21 @@ evidence only for the same forward byte range.
   guard, and an overlap predicate. Exclude accesses authorized by the view.
   Shared views allow independent reads and privately retained aliases.
 
-  All four checks return `AliasConstraints`. Solve `conflict` under the checkpoint path constraints.
+  All four checks return `AliasConstraints`. Each `AliasCondition` combines
+  opaque predicates such as event guards and byte overlap. For concrete
+  booleans use `holds()`. A symbolic host translates the conditions into
+  its own formulas and supplies the checkpoint path constraints separately.
+  Solve `conflict` under the checkpoint path constraints.
   If it is feasible, report a conflict. If it is infeasible, check
   `unknown` under the same constraints. Establish safety only when both
   are infeasible and exploration is complete. A solver timeout leaves
   the result unresolved.
-  For `ManuallyDrop::drop`, pass one ordered path to `Alias::check_drop(logic, events)`.
+  For `ManuallyDrop::drop`, pass one ordered path to `Alias::check_drop(events)`.
   A read or another drop before full replacement conflicts. Use
   `AccessKind::Reinitialize` only for whole-value replacement. A partial
   write does not restore the value. A later drop starts a new check.
-  For a read, call `Alias::check_read(logic, is_copy, paths)`.
-  For a memory copy, call `Alias::check_copy(logic, is_copy, count, paths)`.
+  For a read, call `Alias::check_read(is_copy, paths)`.
+  For a memory copy, call `Alias::check_copy(is_copy, count, paths)`.
   Each path is a pair `(guard, Vec<ReadEvent>)`. Keep source and result
   drops separate and never combine drops from different paths. Missing
   observations leave a non-`Copy` read unresolved.

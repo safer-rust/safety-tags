@@ -939,40 +939,35 @@ fn simd_reductions_require_zero_or_all_ones_in_each_lane() {
     assert_eq!(ValidSimdMask::check_lanes(&[], &0, &255, i32::eq), None);
 }
 
-const NO_CONFLICT: spec::AliasConstraints<bool> = spec::AliasConstraints {
-    conflict: false,
-    unknown: false,
-};
-const CONFLICT: spec::AliasConstraints<bool> = spec::AliasConstraints {
-    conflict: true,
-    unknown: false,
-};
-const UNKNOWN: spec::AliasConstraints<bool> = spec::AliasConstraints {
-    conflict: false,
-    unknown: true,
-};
+const NO_CONFLICT: (bool, bool) = (false, false);
+const CONFLICT: (bool, bool) = (true, false);
+const UNKNOWN: (bool, bool) = (false, true);
+
+fn outcome(c: spec::AliasConstraints<bool>) -> (bool, bool) {
+    (c.conflict.holds(), c.unknown.holds())
+}
 
 #[test]
 fn copying_a_non_copy_value_needs_more_evidence() {
     assert_eq!(
-        spec::Alias::check_copy(&Concrete, true, None, []),
+        outcome(spec::Alias::check_copy(true, None, [])),
         NO_CONFLICT
     );
     assert_eq!(
-        spec::Alias::check_copy(&Concrete, false, Some(1), []),
+        outcome(spec::Alias::check_copy(false, Some(1), [])),
         UNKNOWN
     );
 }
 
 #[test]
 fn reading_a_copy_value_needs_no_events() {
-    assert_eq!(spec::Alias::check_read(&Concrete, true, []), NO_CONFLICT);
+    assert_eq!(outcome(spec::Alias::check_read(true, [])), NO_CONFLICT);
 }
 
 #[test]
 fn a_read_requires_evidence_about_the_source_and_result() {
     use spec::ReadEvent::*;
-    let check = |events| spec::Alias::check_read(&Concrete, false, [(true, events)]);
+    let check = |events| outcome(spec::Alias::check_read(false, [(true, events)]));
     assert_eq!(check(vec![ResultLocal]), NO_CONFLICT);
     assert_eq!(check(vec![SourceAbandoned]), NO_CONFLICT);
     assert_eq!(check(vec![ResultReturned]), CONFLICT);
@@ -980,8 +975,8 @@ fn a_read_requires_evidence_about_the_source_and_result() {
     assert_eq!(check(vec![]), UNKNOWN);
 }
 
-fn borrow(view: spec::Access, fact: spec::AliasFact<bool>) -> spec::AliasConstraints<bool> {
-    spec::Alias::check_accesses(&Concrete, [fact], view, [])
+fn borrow(current: spec::Access, fact: spec::AliasFact<bool>) -> (bool, bool) {
+    outcome(spec::Alias::check_accesses(current, [fact], []))
 }
 
 #[test]
@@ -1070,8 +1065,11 @@ fn exclusive_parent_requires_a_proven_reborrow_for_either_child_access() {
 #[test]
 fn ownership_transfer_excludes_access_through_the_old_pointer() {
     use spec::{Access, AccessEvent, AccessKind::*, Alias};
-    let check =
-        |events: Vec<_>| !Alias::check_accesses(&Concrete, [], Access::Exclusive, events).conflict;
+    let check = |events: Vec<_>| {
+        !Alias::check_accesses(Access::Exclusive, [], events)
+            .conflict
+            .holds()
+    };
     assert!(check(vec![]));
     for kind in [Read, Write, Escape] {
         assert!(!check(vec![AccessEvent {
