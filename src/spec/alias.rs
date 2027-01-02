@@ -12,30 +12,31 @@ pub enum Access {
 /// Permissions and live aliases just before the first event.
 #[derive(Clone, Debug)]
 pub struct AliasState<B> {
-    /// Most restrictive access inherited from the originating references.
-    pub inherited_access: Option<Access>,
-    pub aliases: Vec<LiveAlias<B>>,
+    /// Access the pointer inherits from its source references before the first event.
+    pub pointer_access: Option<Access>,
+    /// Other live aliases that may constrain the requested access.
+    pub other_aliases: Vec<LiveAlias<B>>,
 }
 
 impl<B> Default for AliasState<B> {
     fn default() -> Self {
         Self {
-            inherited_access: None,
-            aliases: Vec::new(),
+            pointer_access: None,
+            other_aliases: Vec::new(),
         }
     }
 }
 
-/// A live alias to consider when `guard` holds.
+/// A live alias subject to the ordinary access compatibility rules.
+/// The host excludes accesses permitted by its memory model and tracks
+/// unresolved exceptions separately.
 #[derive(Clone, Debug)]
 pub struct LiveAlias<B> {
     pub access: Access,
+    /// Condition under which this alias participates in the check.
     pub guard: B,
-    /// Whether the byte ranges overlap. Missing bounds leave this unknown.
+    /// Whether this alias overlaps the bytes requested by the new borrow.
     pub overlaps: Option<B>,
-    /// Whether the host's memory model permits this pair of otherwise
-    /// incompatible accesses to coexist. `None` means insufficient evidence.
-    pub authorized: Option<B>,
 }
 
 /// A literal or a single host predicate. Only literals need conversion.
@@ -153,21 +154,16 @@ impl Alias {
         };
 
         if let Some(access) = current {
-            if access == Access::Exclusive && state.inherited_access == Some(Access::Shared) {
+            if access == Access::Exclusive && state.pointer_access == Some(Access::Shared) {
                 conflict = Constant(true);
             }
-            for alias in state.aliases {
+            for alias in state.other_aliases {
                 if access == Access::Shared && alias.access == Access::Shared {
                     continue;
                 }
-                let guard = alias.guard;
-                match (alias.overlaps, alias.authorized) {
-                    (Some(overlap), Some(allowed)) => {
-                        conflict = conflict.or(Predicate(guard & overlap & !allowed));
-                    }
-                    (Some(overlap), None) => unknown = unknown.or(Predicate(guard & overlap)),
-                    (None, Some(allowed)) => unknown = unknown.or(Predicate(guard & !allowed)),
-                    (None, None) => unknown = unknown.or(Predicate(guard)),
+                match alias.overlaps {
+                    Some(overlap) => conflict = conflict.or(Predicate(alias.guard & overlap)),
+                    None => unknown = unknown.or(Predicate(alias.guard)),
                 }
             }
         }

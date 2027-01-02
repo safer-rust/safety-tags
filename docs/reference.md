@@ -844,10 +844,9 @@ evidence only for the same forward byte range.
   use safety_tags::spec::{Access, AccessEvent, Alias, AliasState, LiveAlias};
 
   let state = AliasState {
-      inherited_access: Some(Access::Exclusive),
-      aliases: vec![LiveAlias {
+      pointer_access: Some(Access::Exclusive),
+      other_aliases: vec![LiveAlias {
           access: Access::Shared,
-          authorized: Some(false),
           guard: true,
           overlaps: Some(true),
       }],
@@ -857,18 +856,22 @@ evidence only for the same forward byte range.
   assert!(result.conflict.resolve(std::convert::identity));
   ```
 
-  `AliasState::inherited_access` records the most restrictive permission granted by
+  `AliasState::pointer_access` records the most restrictive permission granted by
   source references. A shared source cannot grant exclusive access. Use
   `None` when no source reference applies. The host marks missing evidence
   separately, including an escape without a delegated caller obligation.
 
-  Each `LiveAlias` describes an existing access under a guard. Shared
-  accesses are compatible with each other. For any other pair, a conflict
-  requires an active guard, overlapping bytes and no special authorization.
-  The host supplies `authorized` for this pair according to its memory model.
-  Use `Some(false)` when no exception applies and `None` when evidence is
-  insufficient. An authorized pair needs no overlap evidence. Disjoint
-  accesses need no authorization evidence.
+  Each `LiveAlias` records an existing access. Set `guard` to the condition
+  under which the ordinary compatibility rules apply. For an unconditional
+  access use `true`. Set `overlaps` to the byte overlap predicate, or `None`
+  when the bounds are missing. Two shared accesses are compatible. For
+  other pairs, an active guard and overlapping bytes imply a conflict.
+
+  The host excludes accesses permitted by its memory model. For a known
+  exception predicate, use `is_live && !exception` as the guard. If the host
+  cannot decide whether an exception applies, it tracks the affected paths
+  separately and combines them with `unknown` before solving. A confirmed
+  conflict still takes priority.
 
   Append `AccessEvent::Access { kind, guard, overlaps }` for each independent
   access while the view is live. Exclude accesses authorized by the view.

@@ -982,15 +982,14 @@ fn borrow(
     current: spec::Access,
     access: spec::Access,
     overlaps: Option<bool>,
-    authorized: Option<bool>,
+    guard: bool,
 ) -> (bool, bool) {
     let state = spec::AliasState {
-        inherited_access: None,
-        aliases: vec![spec::LiveAlias {
+        pointer_access: None,
+        other_aliases: vec![spec::LiveAlias {
             access,
-            guard: true,
+            guard,
             overlaps,
-            authorized,
         }],
     };
     outcome(spec::Alias::check(
@@ -1002,7 +1001,7 @@ fn borrow(
 #[test]
 fn shared_views_need_no_overlap_evidence() {
     use spec::Access::Shared;
-    assert_eq!(borrow(Shared, Shared, None, None), NO_CONFLICT);
+    assert_eq!(borrow(Shared, Shared, None, true), NO_CONFLICT);
 }
 
 #[test]
@@ -1010,40 +1009,32 @@ fn disjoint_views_do_not_conflict() {
     use spec::Access::{Exclusive, Shared};
     for view in [Shared, Exclusive] {
         for access in [Shared, Exclusive] {
-            assert_eq!(borrow(view, access, Some(false), None), NO_CONFLICT);
+            assert_eq!(borrow(view, access, Some(false), true), NO_CONFLICT);
         }
     }
 }
 
 #[test]
-fn exclusive_access_over_a_shared_view_requires_authorization() {
+fn exclusive_access_over_a_shared_view_depends_on_overlap() {
     use spec::Access::{Exclusive, Shared};
-    for (overlaps, authorized, expected) in [
-        (Some(true), Some(false), CONFLICT),
-        (Some(true), None, UNKNOWN),
-        (None, Some(false), UNKNOWN),
-        (None, None, UNKNOWN),
-    ] {
-        assert_eq!(borrow(Exclusive, Shared, overlaps, authorized), expected);
-    }
+    assert_eq!(borrow(Exclusive, Shared, Some(true), true), CONFLICT);
+    assert_eq!(borrow(Exclusive, Shared, None, true), UNKNOWN);
 }
 
 #[test]
-fn authorization_allows_either_view_over_exclusive_access() {
+fn only_active_exclusive_aliases_constrain_a_view() {
     use spec::Access::{Exclusive, Shared};
     for view in [Shared, Exclusive] {
         for overlaps in [Some(true), None] {
-            let check = |authorized| borrow(view, Exclusive, overlaps, authorized);
             assert_eq!(
-                check(Some(false)),
+                borrow(view, Exclusive, overlaps, true),
                 if overlaps.is_some() {
                     CONFLICT
                 } else {
                     UNKNOWN
                 }
             );
-            assert_eq!(check(None), UNKNOWN);
-            assert_eq!(check(Some(true)), NO_CONFLICT);
+            assert_eq!(borrow(view, Exclusive, overlaps, false), NO_CONFLICT);
         }
     }
 }
