@@ -539,11 +539,12 @@ fn variadic_calls_preserve_interval_and_conjunction_syntax() {
 }
 
 #[test]
-fn transmute_reexports_share_the_intrinsic_contract() {
+fn transmute_variants_share_one_contract() {
     for path in [
         "std::mem::transmute",
         "core::mem::transmute",
         "core::intrinsics::transmute",
+        "core::mem::transmute_neo",
     ] {
         let Some([entry]) = safety_tags::json::requirements(path) else {
             panic!("expected one precondition for {path}");
