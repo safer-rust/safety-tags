@@ -124,9 +124,16 @@ the public tag names and supported expression operators.
 ## Where to add a tag
 
 Edit the `define_properties!` invocation in [src/spec.rs](../src/spec.rs).
-Each signature names the entry point a verifier uses after binding.
+Each signature names one check or a list of checks. For a list, the verifier
+selects the method for the operation after binding the operands.
 
 ```rust,ignore
+Alias(p: Target): Hazard => [
+    Alias::check_borrow,
+    Alias::check_read,
+    Alias::check_copy,
+    Alias::check_ownership_transfer,
+];
 Align<T = pointee(p)>(p: Target): Precond => Align::check;
 NonNull(p: Target): Precond => NonNull::check;
 Allocated<T = pointee(p)>(p: Target, n: Expr = 1): Precond => Allocated::check_elements as Elements;
@@ -459,11 +466,14 @@ argument selects the required alignment independently of the pointer type.
 
 | Declaration | Method | Required inputs |
 | --- | --- | --- |
-| `Alias(p)` | `Alias::check` | Read, copy, ownership transfer or live borrow evidence |
+| `Alias(p)` | `Alias::check_borrow` | New reference and one live reference |
+| `Alias(p)` | `Alias::check_read` | Read from the source, as in `ptr::read` |
+| `Alias(p)` | `Alias::check_copy` | Memory copy from the source, as in `ptr::copy` |
+| `Alias(p)` | `Alias::check_ownership_transfer` | Ownership transfer, as in `Box::from_raw` |
 | `Align::<T>(p)` | `Align::check::<T>` | Pointer and requested type `T` |
 | `Alive(p)` | `Alive::check` | Dangling and storage facts for `args.p` |
-| `Alive(p, lifetime, n)` | `Alive::check_range` | An empty range needs no live storage. Nonempty ranges require both storage and lifetime evidence. |
-| `Alive(p, lifetime)` | `Alive::check_range` | Count of one, storage facts and whether the source outlives the requested lifetime |
+| `Alive::<'a>(p, n)` | `Alive::check_range` | An empty range needs no live storage. Nonempty ranges require both storage and lifetime evidence. |
+| `Alive::<'a>(p)` | `Alive::check_range` | Count of one, storage facts and whether the source outlives the requested lifetime |
 | `Allocated(p)` | `Allocated::check_bytes` | Resolved allocation and inferred byte extent |
 | `Allocated::<T>(p[, n])` | `Allocated::check_elements` | Resolved allocation, element size and count |
 | `Allocated::<T>(p[, n], allocator)` | `Allocated::check_elements` | Same inputs after checking the named allocator |
@@ -491,7 +501,7 @@ argument selects the required alignment independently of the pointer type.
 | `Owning(p)` | `Owning::check_evidence` | Storage, origin and competing owners |
 | `Owning::<T>(p)` | `Owning::check_evidence` | Ownership facts for the specified pointee type |
 | `Owning::<T>(p, n)` | `Owning::check_evidence` | Ownership facts for the requested elements |
-| `Pinned(p, lifetime)` | `Pinned::check_bound` | Nullness and address stability for the requested lifetime |
+| `Pinned::<'a>(p)` | `Pinned::check_bound` | Nullness and address stability for the requested lifetime |
 | `PtrFrom::<T>(p)` | `PtrFrom::check_evidence` | Matching transfer shares and whether the operation reconstructs an owner |
 | `RefSend::<T>()` | `RefSend::check` | Whether any shared mutation is unsynchronized |
 | `Size::<T>(bytes)` | `Size::check_bytes` | Actual and expected byte counts |
@@ -807,8 +817,10 @@ evidence only for the same forward byte range.
 [PtrFrom](../src/spec/ptr_from.rs) matches transfer records.
 [src/logic/ownership.rs](../src/logic/ownership.rs) defines the evidence types.
 
-- [Alive](../src/spec/alive.rs) checks liveness. `Alive(p, 'a)` also requires the source lifetime
-  to cover `'a`. The lifetime is independent of a value parameter named `a`.
+- [Alive](../src/spec/alive.rs) checks liveness. `Alive::<'a>(p)` also requires the source lifetime
+  to cover `'a`. Use `Alive::<'static>(p)` for static storage and `Alive::<'a>(p, n)`
+  for a range. Omitting the lifetime in `Alive(p)` checks only the current storage.
+  The lifetime is independent of a value parameter named `a`.
 - `Owning::check` uses ownership evidence, including whether RAPx found another
   live owner of the same allocation.
 - `PtrFrom::matching_shares` matches the allocation root and owner type.
@@ -825,6 +837,9 @@ evidence only for the same forward byte range.
   reborrows yield `AliasResult::NoConflict`. An incompatible pair that
   can overlap yields `Conflict`. Insufficient evidence yields `Unknown`.
   A conflict takes precedence over an unknown result for another pair.
+  The verifier must also check for conflicting accesses while the new reference
+  is live. If it cannot identify the operation or establish that the required
+  checks are complete, report `Unknown` unless a conflict is already known.
   For a read, call `Alias::check_read` with a lazy `ReadEffect` query.
   For a memory copy, call `Alias::check_copy`. Both accept a declared
   source hazard or a `Copy` pointee. Otherwise a read consults its effect
@@ -842,7 +857,7 @@ with rustc and queries byte overlap only when the rule needs it.
 - `Opened(fd)` rejects a provably negative signed Unix descriptor.
   The VM has no descriptor table, so a nonnegative number leaves the
   open state unknown.
-- `Pinned(p, 'a)` rejects a provably null raw pointer. The VM lacks
+- `Pinned::<'a>(p)` rejects a provably null raw pointer. The VM lacks
   movement history for the lifetime, so a non-null address alone leaves
   the result unknown.
 - `NonVolatile::check_bound` returns `None` when volatility is unknown.

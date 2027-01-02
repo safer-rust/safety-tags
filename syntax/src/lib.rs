@@ -607,6 +607,8 @@ fn type_layout(name: &str) -> Option<(usize, usize, std::ops::RangeInclusive<usi
         "ValidTransmute" | "SubsliceTransmute" => (0, 2, 0..=0),
         "ZST" | "NonZST" | "AtomicUpdate" | "NoInternalMut" | "NoPadding" | "NoRawPtr"
         | "RefSend" | "UniInternalMut" | "Uninit" => (0, 1, 0..=0),
+        "Alive" => (1, 1, 1..=2),
+        "Pinned" => (1, 1, 1..=1),
         "Size" | "TamedRawPtr" => (0, 1, 1..=1),
         "ContainNoType" => (0, 1, 1..=usize::MAX),
         "Align" | "PtrFrom" | "Ptr2Ref" | "Ptr2RefUninit" | "Drop" => (1, 1, 1..=1),
@@ -619,7 +621,10 @@ fn type_layout(name: &str) -> Option<(usize, usize, std::ops::RangeInclusive<usi
     })
 }
 
-/// Insert explicit Rust type arguments at their positions in the contract IR.
+/// Identifier used for the keyword lifetime in the positional contract IR.
+pub const STATIC_LIFETIME_IDENT: &str = "static_lifetime";
+
+/// Insert explicit Rust generic arguments at their positions in the contract IR.
 /// Both the proc macro and the runtime loader need this before binding names.
 pub fn lower_types(segment: &syn::PathSegment, args: &mut Vec<Expr>) -> syn::Result<()> {
     let name = segment.ident.to_string();
@@ -649,6 +654,7 @@ pub fn lower_types(segment: &syn::PathSegment, args: &mut Vec<Expr>) -> syn::Res
                 | "Drop" | "Owning" | "ValidString" | "NonVolatile",
                 1,
             )
+            | ("Alive", 1)
             | ("InBound" | "Writable" | "NonOverlap" | "Align", 1..=2) => {}
             _ => {
                 return Err(syn::Error::new_spanned(
@@ -665,8 +671,22 @@ pub fn lower_types(segment: &syn::PathSegment, args: &mut Vec<Expr>) -> syn::Res
     {
         return Err(syn::Error::new_spanned(
             segment,
-            format!("expected {name} with {count} type argument(s) and {values:?} value arguments"),
+            format!(
+                "expected {name} with {count} generic argument(s) and {values:?} value arguments"
+            ),
         ));
+    }
+    if matches!(name.as_str(), "Alive" | "Pinned") {
+        let syn::GenericArgument::Lifetime(lt) = &generics.args[0] else {
+            return Err(syn::Error::new_spanned(generics, "expected a lifetime"));
+        };
+        let id = if lt.ident == "static" {
+            Ident::new(STATIC_LIFETIME_IDENT, lt.ident.span())
+        } else {
+            lt.ident.clone()
+        };
+        args.insert(start, syn::parse2(quote::quote!(#id))?);
+        return Ok(());
     }
     for (i, arg) in generics.args.iter().enumerate() {
         let syn::GenericArgument::Type(ty) = arg else {

@@ -191,10 +191,6 @@ impl PropertySpec {
             if role == ArgKind::Lifetime {
                 return matches!(&args[i], syn::Expr::Path(p) if p.qself.is_none() && p.path.get_ident().is_some());
             }
-            if role == Expr && self.forms.iter().any(|form| form.contains(&ArgKind::Lifetime)) && matches!(&args[i], syn::Expr::Path(p) if p.path.get_ident().is_some_and(|id|
-                id.to_string().starts_with(crate::syntax::LIFETIME_PREFIX) || id == crate::STATIC_LIFETIME_IDENT)) {
-                return false;
-            }
             if let ArgKind::Bool(name) = role {
                 return bool_arg(name, &args[i]).is_some();
             }

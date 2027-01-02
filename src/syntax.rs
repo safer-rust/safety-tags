@@ -230,7 +230,7 @@ fn scoped_name(attr: &syn::Attribute, scope: &[&str]) -> Option<String> {
 
 /// Both function and trait declarations use the same property grammar.
 pub fn parse_contract_attr(attr_str: &str, expected_name: &str) -> SynResult<Option<AttrProperty>> {
-    let attr = syn::parse::Parser::parse_str(parse_outer_attr, &strip_lifetime_ticks(attr_str))?;
+    let attr = syn::parse::Parser::parse_str(parse_outer_attr, attr_str)?;
     let syn::Meta::List(list) = &attr.meta else {
         return Ok(None);
     };
@@ -319,14 +319,14 @@ pub(crate) const fn address_tag(
 fn check_generics(segment: &syn::PathSegment) -> SynResult<()> {
     if !segment.arguments.is_none()
         && let Some(spec) = crate::spec::find_spec(&segment.ident.to_string())
-        && !spec
-            .forms
-            .iter()
-            .any(|form| form.contains(&crate::ArgKind::Ty))
+        && !spec.forms.iter().any(|form| {
+            form.iter()
+                .any(|role| matches!(role, crate::ArgKind::Ty | crate::ArgKind::Lifetime))
+        })
     {
         return Err(syn::Error::new_spanned(
             segment,
-            "unexpected type arguments",
+            "unexpected generic arguments",
         ));
     }
     Ok(())
@@ -492,71 +492,6 @@ fn parse_property_head(input: ParseStream<'_>) -> SynResult<AttrProperty> {
         kind: None,
         condition: None,
     })
-}
-
-pub(crate) const LIFETIME_PREFIX: &str = "__rapx_lifetime_";
-
-/// Strips the leading `'` from Rust lifetime tokens so that `syn` can
-/// parse them as regular identifier expressions inside attribute arguments.
-/// Keep lifetime operands distinct from count expressions until binding.
-///
-/// String literals (`"..."`) and char literals (`'x'`) are copied verbatim so
-/// their contents are never altered.
-fn strip_lifetime_ticks(s: &str) -> String {
-    let chars: Vec<char> = s.chars().collect();
-    let mut out = String::with_capacity(s.len());
-    let mut i = 0;
-    while i < chars.len() {
-        match chars[i] {
-            '"' => {
-                out.push('"');
-                i += 1;
-                while i < chars.len() {
-                    let c = chars[i];
-                    out.push(c);
-                    i += 1;
-                    if c == '\\' && i < chars.len() {
-                        out.push(chars[i]);
-                        i += 1;
-                    } else if c == '"' {
-                        break;
-                    }
-                }
-            }
-            '\'' => {
-                // `'static` is a Rust keyword, so it cannot be parsed as a
-                // plain ident after the tick is stripped. Map it to a
-                // non-keyword token that `resolve_region_name` recognises.
-                let rest: String = chars[i + 1..].iter().collect();
-                if rest.starts_with("static")
-                    && chars
-                        .get(i + 1 + "static".len())
-                        .is_none_or(|&c| !c.is_ascii_alphanumeric() && c != '_')
-                {
-                    out.push_str(crate::STATIC_LIFETIME_IDENT);
-                    i += 1 + "static".len();
-                    continue;
-                }
-                let len = match chars.get(i + 1) {
-                    Some('\\') if chars.get(i + 3) == Some(&'\'') => 4,
-                    Some(_) if chars.get(i + 2) == Some(&'\'') => 3,
-                    _ => 0,
-                };
-                if len > 0 {
-                    out.extend(&chars[i..i + len]);
-                    i += len;
-                } else {
-                    out.push_str(LIFETIME_PREFIX);
-                    i += 1;
-                }
-            }
-            c => {
-                out.push(c);
-                i += 1;
-            }
-        }
-    }
-    out
 }
 
 /// A typed snapshot of the shared receiver, taken before the call.

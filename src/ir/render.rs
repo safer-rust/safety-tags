@@ -35,6 +35,18 @@ impl<T: Copy, D: Copy, R: Copy> Property<T, D, R> {
             .into();
         };
         match (kind, args) {
+            (PropertyKind::Alive | PropertyKind::Pinned, [ptr, lt, rest @ ..]) => {
+                let lifetime = if crate::is_static_lifetime_ident(lt) {
+                    "static"
+                } else {
+                    lt.trim_start_matches('\'')
+                };
+                let values = std::iter::once(ptr)
+                    .chain(rest)
+                    .map(String::as_str)
+                    .collect::<Vec<_>>();
+                format!("{kind:?}::<'{lifetime}>({})", values.join(", "))
+            }
             (PropertyKind::Trait, [ty, bound]) => format!("{ty}: {bound}"),
             (PropertyKind::LoopEntryRangeEq, [dst, src, start, end]) => {
                 format!("mem({dst}, {start}..{end}) == mem({src}, {start}..{end})@loop_entry")
@@ -267,12 +279,6 @@ impl<T: Copy + Display, D: Copy, R: Copy + Display> Property<T, D, R> {
             Self::Atom(atom) => {
                 let args = self.rendered_args(names);
                 let call = match (atom.kind, args.as_slice()) {
-                    (PropertyKind::Alive, [ptr, lt, n]) => {
-                        format!("Alive({ptr}, '{}, {n})", lt.trim_start_matches('\''))
-                    }
-                    (PropertyKind::Alive, [ptr, lt]) => {
-                        format!("Alive({ptr}, '{})", lt.trim_start_matches('\''))
-                    }
                     (kind, []) => format!("{kind:?}()"),
                     _ => self.format_call(&args),
                 };

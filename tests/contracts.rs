@@ -462,7 +462,7 @@ fn ownership_forms_validate_arity_and_lifetime_names() {
     use safety_tags::{ArgKind::Lifetime, spec::FormError};
     let select = |body: &str| {
         let call = parse_rapx_attr(&format!("#[rapx::requires({body})]"), "requires")
-            .unwrap()
+            .map_err(|_| FormError::NoMatch)?
             .unwrap();
         find_spec(&call.tag)
             .unwrap()
@@ -471,10 +471,10 @@ fn ownership_forms_validate_arity_and_lifetime_names() {
     assert_eq!(select("Alias(p)"), Ok(&[Target][..]));
     assert_eq!(select("Alive(p)"), Ok(&[Target][..]));
     assert_eq!(
-        select("Alive(p, 'a, len)"),
+        select("Alive::<'a>(p, len)"),
         Ok(&[Target, Lifetime, Expr][..])
     );
-    for body in ["Alive(p, 'a)", "Alive(p, 'static)"] {
+    for body in ["Alive::<'a>(p)", "Alive::<'static>(p)"] {
         assert_eq!(select(body), Ok(&[Target, Lifetime][..]));
     }
     for body in [
@@ -485,7 +485,7 @@ fn ownership_forms_validate_arity_and_lifetime_names() {
         "Alive()",
         "Alive(p, 1)",
         "Alive(p, a.b)",
-        "Alive(p, 'a, 'b)",
+        "Alive::<'a>(p, 'b)",
     ] {
         assert_eq!(select(body), Err(FormError::NoMatch), "{body}");
     }

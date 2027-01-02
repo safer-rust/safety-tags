@@ -65,6 +65,8 @@ impl Alias {
 
     /// Checked when a new reference is created, once per live reference.
     /// A conflict requires both feasible overlap and incompatible borrows.
+    /// `NoConflict` covers this pair only. The verifier must also account for
+    /// later accesses while the new reference is live.
     pub fn check_borrow<A: Eq>(
         new: ReferenceView<A>,
         live: ReferenceView<A>,
@@ -137,57 +139,6 @@ impl Alias {
             | TransferEffect::RawAccess
             | TransferEffect::PassedToCall => AliasResult::Conflict,
             TransferEffect::Unknown => AliasResult::Unknown,
-        }
-    }
-}
-
-pub enum AliasEvidence<'a> {
-    Read {
-        hazard_accepted: bool,
-        is_copy: bool,
-        effect: ReadEffect,
-    },
-    Copy {
-        hazard_accepted: bool,
-        is_copy: bool,
-    },
-    Transfer(TransferEffect),
-    /// One entry per live reference. Root IDs are assigned by the host.
-    Borrow {
-        new: ReferenceView<usize>,
-        live: Vec<(ReferenceView<usize>, BorrowFacts<'a>)>,
-    },
-}
-
-impl super::Alias {
-    pub fn check(evidence: AliasEvidence<'_>) -> Option<bool> {
-        let result = match evidence {
-            AliasEvidence::Read {
-                hazard_accepted,
-                is_copy,
-                effect,
-            } => Alias::check_read(hazard_accepted, || is_copy, || effect),
-            AliasEvidence::Copy {
-                hazard_accepted,
-                is_copy,
-            } => Alias::check_copy(hazard_accepted, || is_copy),
-            AliasEvidence::Transfer(effect) => Alias::check_ownership_transfer(effect),
-            AliasEvidence::Borrow { new, live } => {
-                let mut result = AliasResult::NoConflict;
-                for (reference, facts) in live {
-                    match Alias::check_borrow(new, reference, facts) {
-                        AliasResult::Conflict => return Some(false),
-                        AliasResult::Unknown => result = AliasResult::Unknown,
-                        AliasResult::NoConflict => {}
-                    }
-                }
-                result
-            }
-        };
-        match result {
-            AliasResult::Conflict => Some(false),
-            AliasResult::NoConflict => Some(true),
-            AliasResult::Unknown => None,
         }
     }
 }

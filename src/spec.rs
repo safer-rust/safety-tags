@@ -47,7 +47,6 @@ mod valid_transmute;
 mod write_access;
 
 pub use crate::logic::Contains;
-pub use alias::AliasEvidence;
 pub use alias::{Access, AliasResult, BorrowFacts, ReadEffect, ReferenceView, TransferEffect};
 pub use alive::{AliveLifetimeEvidence, AliveStorageEvidence, StorageEvidence};
 pub use allocated::AllocatedEvidence;
@@ -78,8 +77,14 @@ pub use valid_transmute::ValidTransmuteEvidence;
 
 // Keep declarations in alphabetical order by Rust identifier.
 define_properties! {
-    /// Aliasing hazard originating at `p`. See [live reference conflicts](Alias::check_borrow).
-    Alias(p: Target): Hazard => Alias::check;
+    /// Aliasing hazard originating at `p`. Select the check by the operation on `p`.
+    /// For a new borrow, compare each live reference and track later conflicting accesses.
+    Alias(p: Target): Hazard => [
+        Alias::check_borrow,
+        Alias::check_read,
+        Alias::check_copy,
+        Alias::check_ownership_transfer,
+    ];
 
     /// The address of `p` satisfies the alignment of `T`. See [`Align::check`].
     Align<T = pointee(p)>(p: Target): Precond => Align::check;
@@ -87,8 +92,8 @@ define_properties! {
     /// The pointee's storage [is live](Alive::check) at the point of use.
     /// With a lifetime argument, the source must also [outlive it](Alive::check_lifetime).
     Alive(p: Target): Precond => Alive::check as Storage;
-    Alive(p: Target, lifetime: Lifetime): Precond => Alive::check_range as Lifetime;
-    Alive(p: Target, lifetime: Lifetime, n: Expr): Precond => Alive::check_range as Lifetime;
+    Alive<'a>(p: Target): Precond => Alive::check_range as Lifetime;
+    Alive<'a>(p: Target, n: Expr): Precond => Alive::check_range as Lifetime;
 
     /// A [live allocation](Allocated::check_subrange) covers the requested elements at `p`. A named allocator can be specified with `allocator = name`.
     /// See [byte](Allocated::check_bytes) and [element](Allocated::check_elements) checks for Rust hosts.
@@ -158,7 +163,7 @@ define_properties! {
     Owning<T>(p: Target, n: Expr): Precond => Owning::check_evidence as Elements;
 
     /// The pointee stays at its address for the required lifetime.
-    Pinned(p: Target, lifetime: Lifetime): Precond | Hazard => Pinned::check_bound;
+    Pinned<'a>(p: Target): Precond | Hazard => Pinned::check_bound;
 
     /// The pointer came from [a matching transfer](PtrFrom::check) via `T::into_raw` on this path.
     PtrFrom<T>(p: Target): Precond => PtrFrom::check_evidence;

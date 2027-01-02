@@ -52,8 +52,8 @@ In practice, a safety property may correspond to a precondition, an optional pre
 | III.7  | `Uninit::<T>()` | T permits an uninitialized value | hazard | [mem::uninitialized()](https://doc.rust-lang.org/std/mem/fn.uninitialized.html) |
 | IV.1  | Owning(p) | ownership(*p) = none | precond | [Box::from_raw()](https://doc.rust-lang.org/std/boxed/struct.Box.html#method.from_raw)  |
 | IV.2  | Alias(p) | Track conflicting uses of p | hazard | [pointer::as_mut()](https://doc.rust-lang.org/std/primitive.pointer.html#method.as_mut) |
-| IV.3  | Alive(p, l) | lifetime(*p) $\ge$ l | precond | [AtomicPtr::from_ptr()](https://doc.rust-lang.org/std/sync/atomic/struct.AtomicPtr.html#method.from_ptr)  |
-| V.1  | Pinned(p, l) | $$\forall t \in 0..l, \\&(*p)_0 = p_t$$ | hazard | [Pin::new_unchecked()](https://doc.rust-lang.org/std/pin/struct.Pin.html#method.new_unchecked)  |
+| IV.3  | Alive::<'l>(p) | lifetime(*p) $\ge$ l | precond | [AtomicPtr::from_ptr()](https://doc.rust-lang.org/std/sync/atomic/struct.AtomicPtr.html#method.from_ptr)  |
+| V.1  | Pinned::<'l>(p) | $$\forall t \in 0..l, \\&(*p)_0 = p_t$$ | hazard | [Pin::new_unchecked()](https://doc.rust-lang.org/std/pin/struct.Pin.html#method.new_unchecked)  |
 | V.2  | `NonVolatile::<T>(p, len)` | $$\nexists \text{ another thread } tid, tid.\text{write}(p, p+\text{sizeof}(T)*\text{len})$$ | precond | [ptr::read()](https://doc.rust-lang.org/std/ptr/fn.read.html) |
 | V.3  | Opened(fd) | $$\exists \text{openfile}() \to \text{fd} \land \nexists \text{closefile}(\text{fd})$$ | precond | [fd::from_raw_fd()](https://doc.rust-lang.org/std/os/fd/trait.FromRawFd.html#tymethod.from_raw_fd) |
 | V.4  | `T: trait` | trait $\in$ traitimpl(T) | option | [ptr::read()](https://doc.rust-lang.org/std/ptr/fn.read.html)  |
@@ -269,7 +269,7 @@ Example APIs: [pointer.as_mut()](https://doc.rust-lang.org/std/primitive.pointer
 
 The property generally requires the lifetime of a raw pointer `p` must be valid for both reads and writes for the whole lifetime 'a.
 
-**psp IV.3 Alive(p, l)**:
+**psp IV.3 Alive::<'l>(p)**:
 
 $$\text{lifetime}(*p) \ge l$$
 
@@ -280,7 +280,7 @@ Example APIs: [AtomicPtr::from_ptr()](https://doc.rust-lang.org/std/sync/atomic/
 #### 3.5.1 Pin
 Implementing `Pin` for `!Unpin` is also valid in Rust, developers should not move the pinned object pointed by `p` after created.
 
-**psp V.1 Pinned(p, l)**:
+**psp V.1 Pinned::<'l>(p)**:
 
 $$\forall t \in 0..l, \\&(*p)_0 = p_t$$
 

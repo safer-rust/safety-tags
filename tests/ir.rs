@@ -540,7 +540,7 @@ fn contract_calls_preserve_slice_types_and_nested_roles() {
     let alternatives = Call::new_or(vec![cast, alive]);
     assert_eq!(
         alternatives.contract_call(&Scope),
-        "Or(SubsliceTransmute::<[u8], [u16]>(), [postcond] Alive(ptr, 'a))"
+        "Or(SubsliceTransmute::<[u8], [u16]>(), [postcond] Alive::<'a>(ptr))"
     );
 }
 

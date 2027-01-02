@@ -84,7 +84,7 @@ pub use spec::{ArgKind, ContractKind, PropertyKind, PropertySpec};
 /// The `Ident` a contract uses for the `'static` lifetime. `'static` is a Rust
 /// keyword, so after the leading `'` is stripped it cannot be a plain ident
 /// token; the attribute and JSON parsers map it to this name.
-pub const STATIC_LIFETIME_IDENT: &str = "static_lifetime";
+pub use safety_tags_syntax::STATIC_LIFETIME_IDENT;
 
 /// Whether a contract lifetime ident is the keyword-safe `'static` placeholder.
 pub fn is_static_lifetime_ident(name: &str) -> bool {

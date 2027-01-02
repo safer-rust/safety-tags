@@ -27,14 +27,7 @@ pub fn bind_positional<T, D, R>(
     for (expr, role) in exprs.iter().zip(spec.roles(form, exprs.len())?) {
         let arg = match (role, expr) {
             (Bool(name), _) => PropertyArg::Bool(name, spec::bool_arg(name, expr)?),
-            (Lifetime, Expr::Path(path)) => {
-                let name = path.path.get_ident()?.to_string();
-                PropertyArg::Ident(
-                    name.strip_prefix(syntax::LIFETIME_PREFIX)
-                        .unwrap_or(&name)
-                        .to_owned(),
-                )
-            }
+            (Lifetime, Expr::Path(path)) => PropertyArg::Ident(path.path.get_ident()?.to_string()),
             (Ident, Expr::Assign(assign)) => resolve(role, &assign.right)?,
             _ => resolve(role, expr)?,
         };

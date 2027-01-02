@@ -22,7 +22,7 @@ struct Form {
     params: Vec<Parameter>,
     lowered: bool,
     infer_pointee: bool,
-    method: Ident,
+    check_links: String,
     variant: Option<Ident>,
     tag: Ident,
 }
@@ -31,7 +31,15 @@ impl Parse for Form {
     fn parse(input: ParseStream<'_>) -> Result<Self> {
         let signature = input.fork();
         let kind: Ident = input.parse()?;
-        let types = safety_tags_syntax::type_params(input)?;
+        let lifetime = input.peek(Token![<]) && input.peek2(syn::Lifetime);
+        let types = if lifetime {
+            input.parse::<Token![<]>()?;
+            input.parse::<syn::Lifetime>()?;
+            input.parse::<Token![>]>()?;
+            Vec::new()
+        } else {
+            safety_tags_syntax::type_params(input)?
+        };
         let operands;
         parenthesized!(operands in input);
         let mut params = Vec::<Parameter>::new();
@@ -40,10 +48,10 @@ impl Parse for Form {
             let name = operands.parse()?;
             operands.parse::<Token![:]>()?;
             let role: Ident = operands.parse()?;
-            if role == "Ty" {
+            if role == "Ty" || role == "Lifetime" {
                 return Err(syn::Error::new(
                     role.span(),
-                    "declare type parameters in <...>",
+                    "declare type and lifetime parameters in <...>",
                 ));
             }
             let default = if operands.parse::<Option<Token![=]>>()?.is_some() {
@@ -68,8 +76,19 @@ impl Parse for Form {
                 variadic,
             });
         }
-        // The verifier stores types after the leading targets.
+        // The verifier stores generic arguments after the leading targets.
         let slot = params.iter().take_while(|p| p.role == "Target").count();
+        if lifetime {
+            params.insert(
+                slot,
+                Parameter {
+                    name: syn::parse_quote!(lifetime),
+                    role: syn::parse_quote!(Lifetime),
+                    default: None,
+                    variadic: false,
+                },
+            );
+        }
         for (i, (name, source)) in types.into_iter().enumerate() {
             if let Some(source) = source {
                 if slot != 1 || i != 0 || params[0].name != source {
@@ -124,15 +143,33 @@ impl Parse for Form {
             }
         }
         input.parse::<Token![=>]>()?;
-        let tag: Ident = input.parse()?;
-        if tag != kind {
-            return Err(syn::Error::new(
-                tag.span(),
-                "check must belong to the declared tag",
-            ));
-        }
-        input.parse::<Token![::]>()?;
-        let method: Ident = input.parse()?;
+        let check_link = |input: ParseStream<'_>| -> Result<String> {
+            let tag: Ident = input.parse()?;
+            if tag != kind {
+                return Err(syn::Error::new(
+                    tag.span(),
+                    "check must belong to the declared tag",
+                ));
+            }
+            input.parse::<Token![::]>()?;
+            let method: Ident = input.parse()?;
+            Ok(format!("[`{tag}::{method}`]"))
+        };
+        let check_links = if input.peek(syn::token::Bracket) {
+            let checks;
+            bracketed!(checks in input);
+            let mut links = vec![check_link(&checks)?];
+            while !checks.is_empty() {
+                checks.parse::<Token![,]>()?;
+                if checks.is_empty() {
+                    break;
+                }
+                links.push(check_link(&checks)?);
+            }
+            links.join(", ")
+        } else {
+            check_link(input)?
+        };
         let variant = if input.peek(Token![as]) {
             input.parse::<Token![as]>()?;
             Some(input.parse()?)
@@ -146,9 +183,9 @@ impl Parse for Form {
             params,
             lowered,
             infer_pointee,
-            method,
+            check_links,
             variant,
-            tag,
+            tag: kind,
         })
     }
 }
@@ -267,8 +304,8 @@ pub(super) fn expand(input: TokenStream) -> Result<TokenStream> {
         let mut lowerings = Vec::new();
         for form in &forms {
             let signature = &form.signature;
-            let method = &form.method;
-            signatures.push(quote!(#[doc = concat!("\n\n`", #signature, "` → [`", stringify!(#kind), "::", stringify!(#method), "`]")]));
+            let checks = &form.check_links;
+            signatures.push(quote!(#[doc = concat!("\n\n`", #signature, "` → ", #checks)]));
             let operands = form.params.iter().map(|p| {
                 let role = &p.role;
                 let name = p.name.to_string();
@@ -341,7 +378,7 @@ pub(super) fn expand(input: TokenStream) -> Result<TokenStream> {
                 Some(name) => format_ident!("{}{}Args", kind, name),
                 None => args_type.clone(),
             };
-            let method = &canonical.method;
+            let checks = &canonical.check_links;
             if forms.iter().any(|form| form.lowered != canonical.lowered) {
                 return Err(syn::Error::new(
                     view_type.span(),
@@ -350,7 +387,7 @@ pub(super) fn expand(input: TokenStream) -> Result<TokenStream> {
             }
             if let Some(view) = view {
                 form_variants.push(quote! {
-                    #[doc = concat!("See [`", stringify!(#kind), "::", stringify!(#method), "`].")]
+                    #[doc = concat!("See ", #checks, ".")]
                     #view(#view_type<'a, T, D, R>)
                 });
             }
@@ -420,7 +457,7 @@ pub(super) fn expand(input: TokenStream) -> Result<TokenStream> {
                 }
             }
             views.push(quote! {
-                #[doc = concat!("Bound operands for [`", stringify!(#kind), "`]. See [`", stringify!(#kind), "::", stringify!(#method), "`].")]
+                #[doc = concat!("Bound operands for [`", stringify!(#kind), "`]. See ", #checks, ".")]
                 pub struct #view_type<'a, T, D, R> {
                     #(#fields,)*
                 }

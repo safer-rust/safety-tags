@@ -197,7 +197,7 @@ pub enum PropertyArg<T, D, R> {
     Ident(String),
     /// A boolean flag with its declared name for diagnostics.
     Bool(&'static str, bool),
-    /// Resolved lifetime region (e.g. `'a` in `Alive(p, 'a)`).
+    /// Resolved lifetime region (e.g. `'a` in `Alive::<'a>(p)`).
     Region(R),
 }
 

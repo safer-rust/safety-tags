@@ -56,7 +56,7 @@ impl Alive {
         if dangling { Some(false) } else { storage_live }
     }
 
-    /// Additional obligation for `Alive(p, 'a)` or an escaping reference.
+    /// Additional obligation for `Alive::<'a>(p)` or an escaping reference.
     /// Only an absent requirement skips the source lookup. A missing source
     /// cannot establish an explicit requirement.
     pub fn check_lifetime<R>(
