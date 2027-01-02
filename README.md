@@ -92,6 +92,15 @@ requested type to `args.t`. The verifier resolves both before checking alignment
 See the [reference](docs/reference.md#checking-a-property) for dynamic dispatch
 and overloaded tags.
 
+### Migrating from 0.12.8
+
+Write lifetime arguments as `Alive::<'a>(p)`, `Alive::<'a>(p, n)` or `Pinned::<'a>(p)`.
+`Alive(p)` still checks storage at the point of use.
+
+The verifier now selects `Alias::check_borrow`, `Alias::check_read`,
+`Alias::check_copy` or `Alias::check_ownership_transfer` directly.
+The shared `AliasEvidence` and `Alias::check` entry point have been removed.
+
 ### Migrating from 0.12.7
 
 Replace `Trait::<T>(Copy)` with `T: Copy` in contract attributes. Use
