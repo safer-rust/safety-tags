@@ -122,7 +122,7 @@ pub struct Node {
 }
 ```
 
-In the `ptr::read` example, the `Owning` precondition and `Trait::<T>(Copy)` advisory can be grouped
+In the `ptr::read` example, the `Owning` precondition and `T: Copy` advisory can be grouped
 under `any` because either `T: Copy` or `Owning(src)` must hold — non-Copy types require ownership
 transfer:
 
@@ -132,7 +132,7 @@ transfer:
     Align::<T>(src),
     Init::<T>(src, 1),
     Alias(src, ret),
-    any(Owning(src), Trait::<T>(Copy)),
+    any(Owning(src), T: Copy),
 )]
 pub const unsafe fn read<T>(src: *const T) -> T { ... }
 ```
@@ -197,7 +197,7 @@ We can extract safety requirements above into propeties below:
 | `requires`    | Align  | src, T      | `src` must be properly aligned (with T).                                                                                                            |
 | `requires`    | Init     | src, T, 1   | `src` must point to a properly initialized value of type `T`.                                                                                       |
 | `requires`    | Alias    | src, ret    | The return value may incur aliases between src and the return value (informational).                                                                 |
-| `requires`    | any      | Owning, `Trait::<T>(Copy)` | Either `src` must be uniquely owned (non-Copy types), or `T: Copy` must hold.                                                            |
+| `requires`    | any      | Owning, `T: Copy` | Either `src` must be uniquely owned (non-Copy types), or `T: Copy` must hold.                                                            |
 
 [valid]: https://doc.rust-lang.org/std/ptr/index.html#safety
 [alignment]: https://doc.rust-lang.org/std/ptr/index.html#alignment
@@ -211,7 +211,7 @@ We can represent these safety requirements using safety tags as shown below.
     Align::<T>(src),
     Init::<T>(src, 1),
     Alias(src, ret),
-    any(Owning(src), Trait::<T>(Copy)),
+    any(Owning(src), T: Copy),
 )]
 pub const unsafe fn read<T>(src: *const T) -> T { ... }
 ```
@@ -265,7 +265,7 @@ We also support SPs with arguments, which are required in verification scenarios
     Align::<T>(src),
     Init::<T>(src, 1),
     Alias(src, ret),
-    any(Owning(src), Trait::<T>(Copy)),
+    any(Owning(src), T: Copy),
 )]
 pub const unsafe fn read<T>(src: *const T) -> T { ... }
 ```
@@ -656,7 +656,7 @@ unsafe fn read<T>(src: *const T) {}
 
 The generic type `T` will be rendered in `#[doc]`, so it'd be tricky if the type needs
 [normalization] or trait bounds analysis. It happens to be the case that `ptr::read` has a safety
-property `Trait::<T>(Copy)` (informational, not a hard precondition).
+property `T: Copy` (informational, not a hard precondition).
 
 [normalization]: https://rustc-dev-guide.rust-lang.org/normalization.html
 
@@ -664,7 +664,7 @@ Because attributes on expression are only available in HIR, is type fully normal
 I guess no.
 
 Trait solver may be involved, due to trait bounds analysis in safety property: if we hope to do
-better on `#[option::Trait::<T>(Copy)]`, each call of read on non-Copy T should requires a safety
+better on `T: Copy: Option`, each call of read on non-Copy T should requires a safety
 reason.
 
 ## Better experience with more tooling

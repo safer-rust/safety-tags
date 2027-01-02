@@ -56,7 +56,7 @@ In practice, a safety property may correspond to a precondition, an optional pre
 | V.1  | Pinned(p, l) | $$\forall t \in 0..l, \\&(*p)_0 = p_t$$ | hazard | [Pin::new_unchecked()](https://doc.rust-lang.org/std/pin/struct.Pin.html#method.new_unchecked)  |
 | V.2  | `NonVolatile::<T>(p, len)` | $$\nexists \text{ another thread } tid, tid.\text{write}(p, p+\text{sizeof}(T)*\text{len})$$ | precond | [ptr::read()](https://doc.rust-lang.org/std/ptr/fn.read.html) |
 | V.3  | Opened(fd) | $$\exists \text{openfile}() \to \text{fd} \land \nexists \text{closefile}(\text{fd})$$ | precond | [fd::from_raw_fd()](https://doc.rust-lang.org/std/os/fd/trait.FromRawFd.html#tymethod.from_raw_fd) |
-| V.4  | `Trait::<T>(trait)` | trait $\in$ traitimpl(T) | option | [ptr::read()](https://doc.rust-lang.org/std/ptr/fn.read.html)  |
+| V.4  | `T: trait` | trait $\in$ traitimpl(T) | option | [ptr::read()](https://doc.rust-lang.org/std/ptr/fn.read.html)  |
 | V.5  | Unreachable | sat(cond()) = false | precondition | [intrinsics::read()](https://doc.rust-lang.org/nightly/std/intrinsics/fn.unreachable.html) |
 
 **Note**: These primitives are not yet complete. New proposals are always welcome. 
@@ -100,7 +100,7 @@ The size of a value is the offset in bytes between successive elements in an a
 
 `Size::<T>(n)` requires exactly `n` bytes. The compound tag `ZST::<T>()` expands
 to `Size::<T>(0)`, and `NonZST::<T>()` expands to `ValidNum(size_of(T) != 0)`.
-Use `Trait::<T>(Sized)` to express the Rust trait bound.
+Use `T: Sized` to express the Rust trait bound.
 
 The intrinsic `core::intrinsics::ptr_offset_from` requires `NonZST::<T>()`.
 The public [offset_from](https://doc.rust-lang.org/std/primitive.pointer.html#method.offset_from)
@@ -308,7 +308,7 @@ Example APIs: [fd::from_raw_fd()](https://doc.rust-lang.org/std/os/fd/trait.From
 
 If a parameter type `T` implements certain traits, it can guarantee safety or mitigate specific hazards
 
-**psp V.4 `Trait::<T>(trait)`**:
+**psp V.4 `T: trait`**:
 
 $$trait \in \text{trait}(T) $$
 

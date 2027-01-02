@@ -578,7 +578,7 @@ pub fn inline_comparison(expr: &Expr) -> syn::Result<Option<(Head, Vec<Expr>)>> 
 /// Convert a parsed argument `Type` back into the `Expr` form expected by the
 /// property builder: plain paths stay `Expr::Path`, everything else (generics,
 /// arrays, tuples, references) becomes `Expr::Verbatim`.
-fn type_to_arg_expr(ty: Type) -> Expr {
+pub fn type_to_arg_expr(ty: Type) -> Expr {
     if let Type::Infer(infer) = ty {
         return Expr::Infer(syn::ExprInfer {
             attrs: vec![],
@@ -607,7 +607,7 @@ fn type_layout(name: &str) -> Option<(usize, usize, std::ops::RangeInclusive<usi
         "ValidTransmute" | "SubsliceTransmute" => (0, 2, 0..=0),
         "ZST" | "NonZST" | "AtomicUpdate" | "NoInternalMut" | "NoPadding" | "NoRawPtr"
         | "RefSend" | "UniInternalMut" | "Uninit" => (0, 1, 0..=0),
-        "Size" | "Trait" | "TamedRawPtr" => (0, 1, 1..=1),
+        "Size" | "TamedRawPtr" => (0, 1, 1..=1),
         "ContainNoType" => (0, 1, 1..=usize::MAX),
         "Align" | "PtrFrom" | "Ptr2Ref" | "Ptr2RefUninit" | "Drop" => (1, 1, 1..=1),
         "Allocated" => (1, 1, 1..=3),
@@ -623,6 +623,12 @@ fn type_layout(name: &str) -> Option<(usize, usize, std::ops::RangeInclusive<usi
 /// Both the proc macro and the runtime loader need this before binding names.
 pub fn lower_types(segment: &syn::PathSegment, args: &mut Vec<Expr>) -> syn::Result<()> {
     let name = segment.ident.to_string();
+    if name == "Trait" {
+        return Err(syn::Error::new_spanned(
+            segment,
+            "use a trait bound such as T: Copy",
+        ));
+    }
     let (start, count, values) = match (type_layout(&name), &segment.arguments) {
         (Some(layout), _) => layout,
         // Crate-local compounds are checked against their declaration by the host.

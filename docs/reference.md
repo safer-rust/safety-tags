@@ -158,14 +158,14 @@ For example, the following contract requires a successful alias check
 when the verifier cannot prove that `T` implements `Copy`.
 
 ```rust,ignore
-#[rapx::requires::any(Alias(src): Hazard, Trait::<T>(Copy): Option)]
+#[rapx::requires::any(Alias(src): Hazard, T: Copy: Option)]
 ```
 
 In JSON, put `"kind": "option"` on the corresponding branch of `"any"`.
 Both forms reject standalone options. All alternatives may be optional.
 
 ```rust,ignore
-#[rapx::requires::any(Size::<T>(0): Option, Trait::<T>(Copy): Option)]
+#[rapx::requires::any(Size::<T>(0): Option, T: Copy: Option)]
 ```
 
 Either property suffices. If neither can be proved, the group yields
@@ -497,7 +497,7 @@ argument selects the required alignment independently of the pointer type.
 | `Size::<T>(bytes)` | `Size::check_bytes` | Actual and expected byte counts |
 | `SliceOffset(result, slice, index)` | `SliceOffset::check` | Addresses in the same allocation, normalized start, element stride and result shape |
 | `SubsliceTransmute::<From, To>()` | `SubsliceTransmute::check_evidence` | Element types, licensed destination, SIMD relation, layouts and bit validity |
-| `Trait::<T>(bound)` | `Trait::check_evidence` | Copy, Sized and declared bound facts |
+| `T: bound` | `Trait::check_evidence` | Copy, Sized and declared bound facts |
 | `Typed(p)` | `Typed::check` | [TypedEvidence](../src/spec/typed.rs) for the inferred pointee |
 | `Typed::<T>(p[, n])` | `Typed::check` | Type evidence for the requested elements of `T` |
 | `UniInternalMut::<T>()` | `UniInternalMut::check_evidence` | Plain writes, atomic updates and clonability |
@@ -728,6 +728,10 @@ element types and matching SIMD lanes. Its general rule requires nonzero
 element sizes and a destination that accepts every bit pattern.
 
 ## Types and control flow
+
+Write trait requirements as `#[rapx::requires(T: Copy)]`. Use
+`#[rapx::requires::any(T: Copy, T: TrivialClone)]` when either bound suffices.
+In `T: Copy: Option`, the final `: Option` marks the role of the alternative.
 
 [Trait::check](../src/spec/trait.rs) uses compiler evidence for `Copy`, `Sized` and declared bounds.
 `ContainNoType`, `NoRawPtr` and `RefSend` use three possible structural

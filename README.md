@@ -92,6 +92,13 @@ requested type to `args.t`. The verifier resolves both before checking alignment
 See the [reference](docs/reference.md#checking-a-property) for dynamic dispatch
 and overloaded tags.
 
+### Migrating from 0.12.7
+
+Replace `Trait::<T>(Copy)` with `T: Copy` in contract attributes. Use
+`#[rapx::requires::any(T: Copy, T: TrivialClone)]` when either bound suffices.
+An optional role follows the bound, as in `T: Copy: Option` inside `any(...)`.
+The internal `Trait` property and its checks are unchanged.
+
 ### Migrating from 0.12.6
 
 Move explicit types into angle brackets in tag declarations and calls.

@@ -35,6 +35,7 @@ impl<T: Copy, D: Copy, R: Copy> Property<T, D, R> {
             .into();
         };
         match (kind, args) {
+            (PropertyKind::Trait, [ty, bound]) => format!("{ty}: {bound}"),
             (PropertyKind::LoopEntryRangeEq, [dst, src, start, end]) => {
                 format!("mem({dst}, {start}..{end}) == mem({src}, {start}..{end})@loop_entry")
             }

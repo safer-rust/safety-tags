@@ -894,7 +894,7 @@ fn option_requires_another_alternative() {
             .unwrap()
             .bind(|entry| Ok(atom(&entry.tag)))
     };
-    let pair = source("Alias(src): Hazard, Trait::<T>(Copy): Option").unwrap();
+    let pair = source("Alias(src): Hazard, T: Copy: Option").unwrap();
     assert_eq!(pair.disjuncts()[0].contract_kind(), ContractKind::Hazard);
     assert_eq!(pair.disjuncts()[1].contract_kind(), ContractKind::Option_);
     assert_eq!(pair.contract_kind(), ContractKind::Precond);
@@ -903,7 +903,7 @@ fn option_requires_another_alternative() {
             .unwrap(),
         [pair]
     );
-    let options = source("Size::<T>(0): Option, Trait::<T>(Copy): Option").unwrap();
+    let options = source("Size::<T>(0): Option, T: Copy: Option").unwrap();
     assert_eq!(options.contract_kind(), ContractKind::Precond);
     assert!(
         options

@@ -117,6 +117,7 @@ impl Parse for AttrProperty {
     /// Parse a single property item from an attribute argument list.
     ///
     /// Supported forms:
+    /// - `T: Copy`
     /// - `NonNull(x)`
     /// - `NonNull(x), kind = "precond"`
     /// - `Align::<T>(return) if Align::<T>(p)`
@@ -332,6 +333,10 @@ fn check_generics(segment: &syn::PathSegment) -> SynResult<()> {
 }
 
 pub fn predicate_parts(expr: &Expr) -> SynResult<(String, Vec<Expr>)> {
+    if let Expr::Verbatim(tokens) = expr {
+        let property = syn::parse2::<AttrProperty>(tokens.clone())?;
+        return Ok((property.tag, property.args));
+    }
     if let Expr::Call(call) = unparen(expr)
         && let Ok(segment) = safety_tags_syntax::tag_call(call)
     {
@@ -352,7 +357,10 @@ pub(crate) fn alternative(
         return Ok((Cow::Borrowed(expr), None));
     };
     let parse = |input: ParseStream<'_>| {
-        let branch: Expr = input.parse()?;
+        let branch = parse_alternative_term(input)?;
+        if input.is_empty() {
+            return Ok((Cow::Borrowed(expr), None));
+        }
         input.parse::<Token![:]>()?;
         let role: syn::Ident = input.parse()?;
         let kind = match role.to_string().as_str() {
@@ -371,8 +379,51 @@ pub(crate) fn alternative(
     parse.parse2(tokens.clone())
 }
 
-/// Parse `Tag::<T>(values...)` or a call with inferred types.
+/// A bound consumes its own colon before an optional alternative role.
+fn parse_bound(input: ParseStream<'_>) -> SynResult<Option<(syn::Type, syn::Ident)>> {
+    use syn::parse::discouraged::Speculative;
+    let fork = input.fork();
+    if let Ok(ty) = fork.parse::<syn::Type>()
+        && fork.peek(Token![:])
+        && !fork.peek(Token![::])
+    {
+        input.advance_to(&fork);
+        input.parse::<Token![:]>()?;
+        return Ok(Some((ty, input.parse()?)));
+    }
+    Ok(None)
+}
+
+fn parse_alternative_term(input: ParseStream<'_>) -> SynResult<Expr> {
+    if let Some((ty, bound)) = parse_bound(input)? {
+        return Ok(Expr::Verbatim(quote::quote!(#ty : #bound)));
+    }
+    // A conjunction containing a bound is not a Rust tuple expression.
+    if input.peek(syn::token::Paren) && input.fork().parse::<Expr>().is_err() {
+        let content;
+        let paren_token = syn::parenthesized!(content in input);
+        return Ok(Expr::Tuple(syn::ExprTuple {
+            attrs: Vec::new(),
+            paren_token,
+            elems: content.parse_terminated(parse_alternative_term, Token![,])?,
+        }));
+    }
+    input.parse()
+}
+
+/// Parse a trait bound, a comparison or a property call.
 fn parse_property_head(input: ParseStream<'_>) -> SynResult<AttrProperty> {
+    if let Some((ty, bound)) = parse_bound(input)? {
+        return Ok(AttrProperty {
+            tag: "Trait".into(),
+            args: vec![
+                safety_tags_syntax::type_to_arg_expr(ty),
+                syn::parse_quote!(#bound),
+            ],
+            kind: None,
+            condition: None,
+        });
+    }
     let fork = input.fork();
     if let Ok(expr) = fork.parse::<Expr>() {
         reject_bare_operation(&expr)?;
@@ -414,7 +465,11 @@ fn parse_property_head(input: ParseStream<'_>) -> SynResult<AttrProperty> {
 
     let mut args: Vec<Expr> = Vec::new();
     while !content.is_empty() {
-        let arg: Expr = content.parse()?;
+        let arg = if tag == "any" {
+            parse_alternative_term(&content)?
+        } else {
+            content.parse()?
+        };
         if tag == "any" && content.peek(Token![:]) {
             content.parse::<Token![:]>()?;
             let role: syn::Ident = content.parse()?;

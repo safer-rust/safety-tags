@@ -179,7 +179,7 @@ define_properties! {
     /// Each destination-sized chunk of the source is a valid destination value.
     SubsliceTransmute<From, To>(): Precond => SubsliceTransmute::check_evidence;
 
-    /// The type implements the named trait.
+    /// The type implements the named trait, written as `T: Copy` in contracts.
     Trait<T>(bound: Ident): Precond | Option => Trait::check_evidence;
 
     /// Each selected value satisfies the type invariant of `T`. See [type checks](Typed::check).
