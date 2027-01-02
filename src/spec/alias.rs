@@ -12,43 +12,30 @@ pub enum Access {
 /// Permissions and live aliases just before the first event.
 #[derive(Clone, Debug)]
 pub struct AliasState<B> {
-    /// Most restrictive source permission, if a reference supplies one.
-    pub source: Option<Access>,
+    /// Most restrictive access inherited from the originating references.
+    pub inherited_access: Option<Access>,
     pub aliases: Vec<LiveAlias<B>>,
 }
 
 impl<B> Default for AliasState<B> {
     fn default() -> Self {
         Self {
-            source: None,
+            inherited_access: None,
             aliases: Vec::new(),
         }
     }
 }
 
-/// An alias active under `guard`. Missing byte bounds leave overlap unresolved.
+/// A live alias to consider when `guard` holds.
 #[derive(Clone, Debug)]
 pub struct LiveAlias<B> {
-    pub kind: AliasKind<B>,
+    pub access: Access,
     pub guard: B,
+    /// Whether the byte ranges overlap. Missing bounds leave this unknown.
     pub overlaps: Option<B>,
-}
-
-#[derive(Clone, Debug)]
-pub enum AliasKind<B> {
-    /// A retained read-only permission.
-    ReadOnly,
-    /// A shared reference whose pointee may allow interior mutation.
-    Shared { freeze: bool },
-    /// An independent exclusive permission.
-    Exclusive,
-    /// The exclusive reference from which the new view derives.
-    Parent {
-        /// The parent remains unused during the new borrow.
-        inactive: bool,
-        /// Whether the new byte range lies entirely inside the parent's range.
-        within_parent: Option<B>,
-    },
+    /// Whether the host's memory model permits this pair of otherwise
+    /// incompatible accesses to coexist. `None` means insufficient evidence.
+    pub authorized: Option<B>,
 }
 
 /// A literal or a single host predicate. Only literals need conversion.
@@ -166,36 +153,21 @@ impl Alias {
         };
 
         if let Some(access) = current {
-            if access == Access::Exclusive && state.source == Some(Access::Shared) {
+            if access == Access::Exclusive && state.inherited_access == Some(Access::Shared) {
                 conflict = Constant(true);
             }
-            for LiveAlias {
-                kind,
-                guard,
-                overlaps,
-            } in state.aliases
-            {
-                let mut active = Predicate(guard);
-                let incompatible = match kind {
-                    AliasKind::ReadOnly | AliasKind::Shared { .. } if access == Access::Shared => {
-                        continue;
+            for alias in state.aliases {
+                if access == Access::Shared && alias.access == Access::Shared {
+                    continue;
+                }
+                let guard = alias.guard;
+                match (alias.overlaps, alias.authorized) {
+                    (Some(overlap), Some(allowed)) => {
+                        conflict = conflict.or(Predicate(guard & overlap & !allowed));
                     }
-                    AliasKind::ReadOnly | AliasKind::Exclusive => true,
-                    AliasKind::Shared { freeze } => freeze,
-                    AliasKind::Parent {
-                        inactive,
-                        within_parent,
-                    } => {
-                        if let (true, Some(within)) = (inactive, within_parent) {
-                            active = active.and(!within);
-                        }
-                        false
-                    }
-                };
-                match overlaps {
-                    Some(overlap) if incompatible => conflict = conflict.or(active.and(overlap)),
-                    Some(overlap) => unknown = unknown.or(active.and(overlap)),
-                    None => unknown = unknown.or(active),
+                    (Some(overlap), None) => unknown = unknown.or(Predicate(guard & overlap)),
+                    (None, Some(allowed)) => unknown = unknown.or(Predicate(guard & !allowed)),
+                    (None, None) => unknown = unknown.or(Predicate(guard)),
                 }
             }
         }

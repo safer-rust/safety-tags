@@ -980,15 +980,17 @@ fn a_read_requires_evidence_about_the_source_and_result() {
 
 fn borrow(
     current: spec::Access,
-    kind: spec::AliasKind<bool>,
+    access: spec::Access,
     overlaps: Option<bool>,
+    authorized: Option<bool>,
 ) -> (bool, bool) {
     let state = spec::AliasState {
-        source: None,
+        inherited_access: None,
         aliases: vec![spec::LiveAlias {
-            kind,
+            access,
             guard: true,
             overlaps,
+            authorized,
         }],
     };
     outcome(spec::Alias::check(
@@ -999,70 +1001,49 @@ fn borrow(
 
 #[test]
 fn shared_views_need_no_overlap_evidence() {
-    assert_eq!(
-        borrow(
-            spec::Access::Shared,
-            spec::AliasKind::Shared { freeze: true },
-            None
-        ),
-        NO_CONFLICT
-    );
+    use spec::Access::Shared;
+    assert_eq!(borrow(Shared, Shared, None, None), NO_CONFLICT);
 }
 
 #[test]
 fn disjoint_views_do_not_conflict() {
-    use spec::{Access, AliasKind};
-    for view in [Access::Shared, Access::Exclusive] {
-        for kind in [AliasKind::Shared { freeze: true }, AliasKind::Exclusive] {
-            assert_eq!(borrow(view, kind, Some(false)), NO_CONFLICT);
+    use spec::Access::{Exclusive, Shared};
+    for view in [Shared, Exclusive] {
+        for access in [Shared, Exclusive] {
+            assert_eq!(borrow(view, access, Some(false), None), NO_CONFLICT);
         }
     }
 }
 
 #[test]
-fn exclusive_access_over_a_shared_view_requires_freeze_to_report_conflict() {
-    for (overlaps, freeze, expected) in [
-        (Some(true), true, CONFLICT),
-        (Some(true), false, UNKNOWN),
-        (None, true, UNKNOWN),
-        (None, false, UNKNOWN),
+fn exclusive_access_over_a_shared_view_requires_authorization() {
+    use spec::Access::{Exclusive, Shared};
+    for (overlaps, authorized, expected) in [
+        (Some(true), Some(false), CONFLICT),
+        (Some(true), None, UNKNOWN),
+        (None, Some(false), UNKNOWN),
+        (None, None, UNKNOWN),
     ] {
-        assert_eq!(
-            borrow(
-                spec::Access::Exclusive,
-                spec::AliasKind::Shared { freeze },
-                overlaps
-            ),
-            expected
-        );
+        assert_eq!(borrow(Exclusive, Shared, overlaps, authorized), expected);
     }
 }
 
 #[test]
-fn exclusive_parent_requires_a_proven_reborrow_for_either_child_access() {
-    use spec::{Access, AliasKind};
-    for view in [Access::Shared, Access::Exclusive] {
+fn authorization_allows_either_view_over_exclusive_access() {
+    use spec::Access::{Exclusive, Shared};
+    for view in [Shared, Exclusive] {
         for overlaps in [Some(true), None] {
-            let check = |inactive, within_parent| {
-                borrow(
-                    view,
-                    AliasKind::Parent {
-                        inactive,
-                        within_parent,
-                    },
-                    overlaps,
-                )
-            };
+            let check = |authorized| borrow(view, Exclusive, overlaps, authorized);
             assert_eq!(
-                borrow(view, AliasKind::Exclusive, overlaps),
+                check(Some(false)),
                 if overlaps.is_some() {
                     CONFLICT
                 } else {
                     UNKNOWN
                 }
             );
-            assert_eq!(check(false, None), UNKNOWN);
-            assert_eq!(check(true, Some(true)), NO_CONFLICT);
+            assert_eq!(check(None), UNKNOWN);
+            assert_eq!(check(Some(true)), NO_CONFLICT);
         }
     }
 }

@@ -841,12 +841,13 @@ evidence only for the same forward byte range.
   live already conflicts, even without any later access.
 
   ```rust
-  use safety_tags::spec::{Access, AccessEvent, Alias, AliasKind, AliasState, LiveAlias};
+  use safety_tags::spec::{Access, AccessEvent, Alias, AliasState, LiveAlias};
 
   let state = AliasState {
-      source: Some(Access::Exclusive),
+      inherited_access: Some(Access::Exclusive),
       aliases: vec![LiveAlias {
-          kind: AliasKind::Shared { freeze: true },
+          access: Access::Shared,
+          authorized: Some(false),
           guard: true,
           overlaps: Some(true),
       }],
@@ -856,17 +857,18 @@ evidence only for the same forward byte range.
   assert!(result.conflict.resolve(std::convert::identity));
   ```
 
-  `AliasState::source` records the most restrictive permission granted by
+  `AliasState::inherited_access` records the most restrictive permission granted by
   source references. A shared source cannot grant exclusive access. Use
   `None` when no source reference applies. The host marks missing evidence
   separately, including an escape without a delegated caller obligation.
 
-  Each `LiveAlias` has a guard and an optional overlap predicate. Use
-  `AliasKind::ReadOnly` for retained read-only access, `Shared` for a
-  live shared reference with its pointee's `Freeze` status, and `Exclusive`
-  for independent exclusive access. Use `Parent` for a reborrow from an
-  exclusive reference. A derived borrow within an inactive parent is
-  allowed. Missing bounds leave potential conflicts unresolved.
+  Each `LiveAlias` describes an existing access under a guard. Shared
+  accesses are compatible with each other. For any other pair, a conflict
+  requires an active guard, overlapping bytes and no special authorization.
+  The host supplies `authorized` for this pair according to its memory model.
+  Use `Some(false)` when no exception applies and `None` when evidence is
+  insufficient. An authorized pair needs no overlap evidence. Disjoint
+  accesses need no authorization evidence.
 
   Append `AccessEvent::Access { kind, guard, overlaps }` for each independent
   access while the view is live. Exclude accesses authorized by the view.
