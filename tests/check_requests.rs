@@ -938,3 +938,151 @@ fn simd_reductions_require_zero_or_all_ones_in_each_lane() {
     );
     assert_eq!(ValidSimdMask::check_lanes(&[], &0, &255, i32::eq), None);
 }
+
+const NO_CONFLICT: spec::AliasConstraints<bool> = spec::AliasConstraints {
+    conflict: false,
+    unknown: false,
+};
+const CONFLICT: spec::AliasConstraints<bool> = spec::AliasConstraints {
+    conflict: true,
+    unknown: false,
+};
+const UNKNOWN: spec::AliasConstraints<bool> = spec::AliasConstraints {
+    conflict: false,
+    unknown: true,
+};
+
+#[test]
+fn copying_a_non_copy_value_needs_more_evidence() {
+    assert_eq!(
+        spec::Alias::check_copy(&Concrete, true, None, []),
+        NO_CONFLICT
+    );
+    assert_eq!(
+        spec::Alias::check_copy(&Concrete, false, Some(1), []),
+        UNKNOWN
+    );
+}
+
+#[test]
+fn reading_a_copy_value_needs_no_events() {
+    assert_eq!(spec::Alias::check_read(&Concrete, true, []), NO_CONFLICT);
+}
+
+#[test]
+fn a_read_requires_evidence_about_the_source_and_result() {
+    use spec::ReadEvent::*;
+    let check = |events| spec::Alias::check_read(&Concrete, false, [(true, events)]);
+    assert_eq!(check(vec![ResultLocal]), NO_CONFLICT);
+    assert_eq!(check(vec![SourceAbandoned]), NO_CONFLICT);
+    assert_eq!(check(vec![ResultReturned]), CONFLICT);
+    assert_eq!(check(vec![SourceDropped, ResultDropped]), CONFLICT);
+    assert_eq!(check(vec![]), UNKNOWN);
+}
+
+fn borrow(view: spec::Access, fact: spec::AliasFact<bool>) -> spec::AliasConstraints<bool> {
+    spec::Alias::check_accesses(&Concrete, [fact], view, [])
+}
+
+#[test]
+fn shared_views_need_no_overlap_evidence() {
+    assert_eq!(
+        borrow(
+            spec::Access::Shared,
+            spec::AliasFact::Shared {
+                overlaps: None,
+                freeze: true
+            }
+        ),
+        NO_CONFLICT
+    );
+}
+
+#[test]
+fn disjoint_views_do_not_conflict() {
+    use spec::{Access, AliasFact};
+    for view in [Access::Shared, Access::Exclusive] {
+        for fact in [
+            AliasFact::Shared {
+                overlaps: Some(false),
+                freeze: true,
+            },
+            AliasFact::Exclusive {
+                overlaps: Some(false),
+                derived: false,
+                inactive: false,
+                within_parent: None,
+            },
+        ] {
+            assert_eq!(borrow(view, fact), NO_CONFLICT);
+        }
+    }
+}
+
+#[test]
+fn exclusive_access_over_a_shared_view_requires_freeze_to_report_conflict() {
+    for (overlaps, freeze, expected) in [
+        (Some(true), true, CONFLICT),
+        (Some(true), false, UNKNOWN),
+        (None, true, UNKNOWN),
+        (None, false, UNKNOWN),
+    ] {
+        assert_eq!(
+            borrow(
+                spec::Access::Exclusive,
+                spec::AliasFact::Shared { overlaps, freeze }
+            ),
+            expected
+        );
+    }
+}
+
+#[test]
+fn exclusive_parent_requires_a_proven_reborrow_for_either_child_access() {
+    use spec::{Access, AliasFact};
+    for view in [Access::Shared, Access::Exclusive] {
+        for overlaps in [Some(true), None] {
+            let check = |derived, inactive, within_parent| {
+                borrow(
+                    view,
+                    AliasFact::Exclusive {
+                        overlaps,
+                        derived,
+                        inactive,
+                        within_parent,
+                    },
+                )
+            };
+            assert_eq!(
+                check(false, false, None),
+                if overlaps.is_some() {
+                    CONFLICT
+                } else {
+                    UNKNOWN
+                }
+            );
+            assert_eq!(check(true, false, None), UNKNOWN);
+            assert_eq!(check(true, true, Some(true)), NO_CONFLICT);
+        }
+    }
+}
+
+#[test]
+fn ownership_transfer_excludes_access_through_the_old_pointer() {
+    use spec::{Access, AccessEvent, AccessKind::*, Alias};
+    let check =
+        |events: Vec<_>| !Alias::check_accesses(&Concrete, [], Access::Exclusive, events).conflict;
+    assert!(check(vec![]));
+    for kind in [Read, Write, Escape] {
+        assert!(!check(vec![AccessEvent {
+            kind,
+            guard: true,
+            overlaps: true
+        }]));
+    }
+    assert!(check(vec![AccessEvent {
+        kind: Read,
+        guard: false,
+        overlaps: true
+    }]));
+}

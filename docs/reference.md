@@ -129,13 +129,10 @@ selects the method for the operation after binding the operands.
 
 ```rust,ignore
 Alias(p: Target): Hazard => [
-    Alias::check_borrow,
-    Alias::check_access,
     Alias::check_accesses,
     Alias::check_drop,
     Alias::check_read,
     Alias::check_copy,
-    Alias::check_ownership_transfer,
 ];
 Align<T = pointee(p)>(p: Target): Precond => Align::check;
 NonNull(p: Target): Precond => NonNull::check;
@@ -469,13 +466,11 @@ argument selects the required alignment independently of the pointer type.
 
 | Declaration | Method | Required inputs |
 | --- | --- | --- |
-| `Alias(p)` | `Alias::check_borrow` | New reference and one live reference |
-| `Alias(p)` | `Alias::check_access` | One later access while the view is live |
-| `Alias(p)` | `Alias::check_accesses` | All later accesses to a view |
+| `Alias(p)` | `Alias::check_accesses` | Initial alias state and later accesses to a view |
 | `Alias(p)` | `Alias::check_drop` | Ordered accesses after a manual drop |
 | `Alias(p)` | `Alias::check_read` | Read from the source, as in `ptr::read` |
 | `Alias(p)` | `Alias::check_copy` | Memory copy from the source, as in `ptr::copy` |
-| `Alias(p)` | `Alias::check_ownership_transfer` | Ownership transfer, as in `Box::from_raw` |
+| `Alias(p)` | `Alias::check_accesses` | Exclusive ownership after `Box::from_raw` |
 | `Align::<T>(p)` | `Align::check::<T>` | Pointer and requested type `T` |
 | `Alive(p)` | `Alive::check` | Dangling and storage facts for `args.p` |
 | `Alive::<'a>(p, n)` | `Alive::check_range` | An empty range needs no live storage. Nonempty ranges require both storage and lifetime evidence. |
@@ -672,9 +667,8 @@ live allocations its final callback supplies `(Ownership, competing_owner)`.
 A competing owner overrides a declaration. Without a competing owner or
 evidence of ownership, the result is `None`.
 
-RAPx skips overlap queries for different allocations and pairs of shared
-references. For the remaining pairs it passes the overlap result directly
-to `Alias::check_borrow`.
+RAPx excludes distinct allocation roots and passes symbolic overlap
+conditions for the remaining pairs to `Alias::check_accesses`.
 
 ## Initialization, type evidence and disjointness
 
@@ -836,42 +830,57 @@ evidence only for the same forward byte range.
   RAPx also infers missing hazards from recognized borrows, ownership transfers
   and value reads. For example, use
   `Alias(src)` for `dst.copy_from(src, count)` and `Alias(self)` for
-  `self.copy_to(dst, count)`. RAPx uses the operation and live references
-  to check the hazard. Call [`Alias::check_borrow`](../src/spec/alias.rs) once
-  per live reference, passing the new access first and the live access second.
-  Set `overlaps` to `Some(false)` for distinct allocations or disjoint byte
-  ranges, `Some(true)` for feasible overlap, and `None` when undecided.
-  Disjoint ranges and two shared accesses yield `NoConflict`.
-  For a live shared reference, pass whether its pointee implements `Freeze`.
-  For a live exclusive reference, pass `BorrowRelation::Independent` only
-  when the new borrow is known to be independent. Use `ValidReborrow` only
-  when the new borrow derives from the inactive parent and stays within its
-  range. Otherwise pass `BorrowRelation::Unknown`.
-  A valid reborrow yields `NoConflict` even if overlap is undecided.
-  An incompatible pair with feasible overlap yields `Conflict`.
-  Insufficient evidence yields `Unknown`.
-  A conflict takes precedence over an unknown result for another pair.
-  For later accesses, explore the continuations of the borrow first. Record
-  each independent raw read, write, storage invalidation or unrestricted
-  escape as an `AccessEvent` with a path and liveness guard and an overlap
-  predicate. Exclude accesses authorized by the view. Pass the events for
-  one view to `Alias::check_accesses`. Shared views allow reads. For each
-  incompatible event the condition is `!(guard && overlaps)`. Solve the
-  negated conjunction under the path constraints at the borrow. If it cannot identify the operation or establish that the required
-  checks are complete, report `Unknown` unless a conflict is already known.
-  For `ManuallyDrop::drop`, pass one path at a time to `Alias::check_drop`.
+  `self.copy_to(dst, count)`. At each checkpoint, collect the facts about existing aliases
+  and explore later accesses on each continuation. Call
+  `Alias::check_accesses(logic, facts, view, events)` even if either list is empty.
+  Use `AliasFact::Source` for the permission granted by a source reference.
+  A shared source cannot grant exclusive access. For a returned view with
+  no backing borrow, field protection or caller obligation, use
+  `AliasFact::RawReturn`. This conflicts with exclusive access and leaves
+  shared access unresolved. Check storage and return lifetimes with `Alive`
+  and write permissions with `Writable`.
+
+  For a direct dereference of a raw parameter, pass `RawInput` with the
+  escape condition and whether the caller accepted the hazard. An escape
+  without delegation leaves the result unresolved. For `FieldAccess`, pass
+  the receiver permissions of both functions and whether the other function
+  writes through the field or exposes the pointer. A shared peer can do
+  either to cause a conflict. An exclusive peer conflicts only when the
+  current receiver is exclusive and the peer writes through the field.
+
+  For a competing shared borrow, supply the overlap predicate and whether the pointee implements
+  `Freeze`. For an exclusive borrow, supply overlap, derivation, parent
+  inactivity and a containment predicate. Use `None` for missing bounds.
+  A derived borrow within an inactive parent is allowed. Insufficient
+  evidence for this rule leaves the overlapping case unresolved.
+  Use `Retained` for a private raw field or a view retained across ownership
+  transfer and `Exposed` for unrestricted access through a public field.
+  Each `AccessEvent` carries an independent access, a path and liveness
+  guard, and an overlap predicate. Exclude accesses authorized by the view.
+  Shared views allow independent reads and privately retained aliases.
+
+  All four checks return `AliasConstraints`. Solve `conflict` under the checkpoint path constraints.
+  If it is feasible, report a conflict. If it is infeasible, check
+  `unknown` under the same constraints. Establish safety only when both
+  are infeasible and exploration is complete. A solver timeout leaves
+  the result unresolved.
+  For `ManuallyDrop::drop`, pass one ordered path to `Alias::check_drop(logic, events)`.
   A read or another drop before full replacement conflicts. Use
   `AccessKind::Reinitialize` only for whole-value replacement. A partial
   write does not restore the value. A later drop starts a new check.
-  For a read, call `Alias::check_read(is_copy, effect)`. When the pointee
-  implements `Copy`, pass `ReadEffect::Unknown` to skip tracing the result.
-  For a memory copy, call `Alias::check_copy(is_copy)`. Without proof of
-  `Copy`, this check returns `Unknown`. The verifier handles any delegation
+  For a read, call `Alias::check_read(logic, is_copy, paths)`.
+  For a memory copy, call `Alias::check_copy(logic, is_copy, count, paths)`.
+  Each path is a pair `(guard, Vec<ReadEvent>)`. Keep source and result
+  drops separate and never combine drops from different paths. Missing
+  observations leave a non-`Copy` read unresolved.
+  A zero count creates no duplicate. For one element, track the destination
+  as the result. For non-`Copy` values, an unknown or larger count leaves
+  the check unresolved. The verifier handles any delegation
   of the source hazard to the caller before invoking either check.
-  For ownership reconstruction, pass a `TransferEffect` to
-  `Alias::check_ownership_transfer`. A pre-existing view, later raw access
-  or passing the old pointer to another call yields `Conflict`. Use
-  `Unknown` when the source cannot be tracked.
+  For ownership reconstruction, use `Alias::check_accesses` with
+  `Access::Exclusive`. Pass overlapping pre-existing views as initial state. Record later raw
+  accesses and escapes through the old pointer. Stop tracking that pointer
+  when the owner hands its allocation back without dropping it.
 
 RAPx identifies live references and owners in MIR, resolves lifetime bounds
 with rustc and queries byte overlap only when the rule needs it.

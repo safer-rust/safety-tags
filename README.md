@@ -92,17 +92,26 @@ requested type to `args.t`. The verifier resolves both before checking alignment
 See the [reference](docs/reference.md#checking-a-property) for dynamic dispatch
 and overloaded tags.
 
+### Migrating from 0.12.11
+
+Pass checkpoint facts and later events to
+`Alias::check_accesses(logic, facts, view, events)`. For ownership transfer,
+use `Access::Exclusive`. All four checks return `AliasConstraints`.
+Solve the returned conflict and unknown predicates
+under the checkpoint path constraints.
+See the [alias rules](docs/reference.md#lifetime-and-ownership-rules).
+
 ### Migrating from 0.12.10
 
-Call `Alias::check_copy(is_copy)` or `Alias::check_read(is_copy, effect)` with
-plain values. The verifier handles delegated hazards and decides when to
-collect read evidence. For a `Copy` pointee, use `ReadEffect::Unknown`.
+Call `Alias::check_copy(logic, is_copy, count, paths)` or
+`Alias::check_read(logic, is_copy, paths)`. Each path pairs its guard
+with its own `ReadEvent` sequence.
+For a `Copy` pointee, pass an empty sequence. The verifier handles delegated hazards.
 
 ### Migrating from 0.12.9
 
-Replace `ReferenceView` and `BorrowFacts` with direct arguments to
-`Alias::check_borrow(new, live, overlaps, pointee_freeze, relation)`.
-Use `BorrowRelation::Unknown` when the relationship is unresolved.
+Supply an `AliasFact` for each live reference. Keep overlap and containment
+symbolic until the host solves the combined constraints.
 See the [borrow rules](docs/reference.md#lifetime-and-ownership-rules) for the evidence required.
 
 ### Migrating from 0.12.8
@@ -110,8 +119,8 @@ See the [borrow rules](docs/reference.md#lifetime-and-ownership-rules) for the e
 Write lifetime arguments as `Alive::<'a>(p)`, `Alive::<'a>(p, n)` or `Pinned::<'a>(p)`.
 `Alive(p)` still checks storage at the point of use.
 
-The verifier now selects `Alias::check_borrow`, `Alias::check_read`,
-`Alias::check_copy` or `Alias::check_ownership_transfer` directly.
+The verifier now selects `Alias::check_drop`, `Alias::check_read`,
+`Alias::check_copy` or `Alias::check_accesses` directly.
 The shared `AliasEvidence` and `Alias::check` entry point have been removed.
 
 ### Migrating from 0.12.7

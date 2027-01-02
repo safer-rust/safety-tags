@@ -47,9 +47,7 @@ mod valid_transmute;
 mod write_access;
 
 pub use crate::logic::Contains;
-pub use alias::{
-    Access, AccessEvent, AccessKind, AliasResult, BorrowRelation, ReadEffect, TransferEffect,
-};
+pub use alias::{Access, AccessEvent, AccessKind, AliasConstraints, AliasFact, ReadEvent};
 pub use alive::{AliveLifetimeEvidence, AliveStorageEvidence, StorageEvidence};
 pub use allocated::AllocatedEvidence;
 pub use helpers::EvidenceBool;
@@ -82,13 +80,10 @@ define_properties! {
     /// Aliasing hazard originating at `p`. Select the check by the operation on `p`.
     /// For a new borrow, compare each live reference and track later conflicting accesses.
     Alias(p: Target): Hazard => [
-        Alias::check_borrow,
-        Alias::check_access,
         Alias::check_accesses,
         Alias::check_drop,
         Alias::check_read,
         Alias::check_copy,
-        Alias::check_ownership_transfer,
     ];
 
     /// The address of `p` satisfies the alignment of `T`. See [`Align::check`].
