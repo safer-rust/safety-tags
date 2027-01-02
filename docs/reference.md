@@ -129,8 +129,7 @@ selects the method for the operation after binding the operands.
 
 ```rust,ignore
 Alias(p: Target): Hazard => [
-    Alias::check_accesses,
-    Alias::check_drop,
+    Alias::check,
     Alias::check_read,
     Alias::check_copy,
 ];
@@ -466,11 +465,11 @@ argument selects the required alignment independently of the pointer type.
 
 | Declaration | Method | Required inputs |
 | --- | --- | --- |
-| `Alias(p)` | `Alias::check_accesses` | Initial alias state and later accesses to a view |
-| `Alias(p)` | `Alias::check_drop` | Ordered accesses after a manual drop |
+| `Alias(p)` | `Alias::check` | Initial alias state and later accesses to a view |
+| `Alias(p)` | `Alias::check` | Ordered accesses after a manual drop |
 | `Alias(p)` | `Alias::check_read` | Read from the source, as in `ptr::read` |
 | `Alias(p)` | `Alias::check_copy` | Memory copy from the source, as in `ptr::copy` |
-| `Alias(p)` | `Alias::check_accesses` | Exclusive ownership after `Box::from_raw` |
+| `Alias(p)` | `Alias::check` | Exclusive ownership after `Box::from_raw` |
 | `Align::<T>(p)` | `Align::check::<T>` | Pointer and requested type `T` |
 | `Alive(p)` | `Alive::check` | Dangling and storage facts for `args.p` |
 | `Alive::<'a>(p, n)` | `Alive::check_range` | An empty range needs no live storage. Nonempty ranges require both storage and lifetime evidence. |
@@ -668,7 +667,7 @@ A competing owner overrides a declaration. Without a competing owner or
 evidence of ownership, the result is `None`.
 
 RAPx excludes distinct allocation roots and passes symbolic overlap
-conditions for the remaining pairs to `Alias::check_accesses`.
+conditions for the remaining pairs to `Alias::check`.
 
 ## Initialization, type evidence and disjointness
 
@@ -831,40 +830,49 @@ evidence only for the same forward byte range.
   and value reads. For example, use
   `Alias(src)` for `dst.copy_from(src, count)` and `Alias(self)` for
   `self.copy_to(dst, count)`. At each checkpoint, collect the facts about existing aliases
-  and explore later accesses on each continuation. Call
-  `Alias::check_accesses(current, initial_state, future_accesses)`
-  even if either list is empty. Set `current` to the permission being requested. Put the
-  source and competing references in `initial_state`, and independent
-  later reads and writes in `future_accesses`.
+  and explore later accesses on each continuation. Call `Alias::check(state, events)`.
+  Begin the sequence with `AccessEvent::Borrow(Access::Shared)` for `&T`,
+  `AccessEvent::Borrow(Access::Exclusive)` for `&mut T` or ownership
+  reconstruction, or `AccessEvent::Drop` for a manual drop. Only later
+  accesses carry guards and overlap predicates. An empty sequence or a
+  misplaced checkpoint leaves the check unresolved.
 
-  For example, when creating `&mut *p` while a shared `&u32` remains live,
-  `current` is `Access::Exclusive`. The shared reference contributes
-  `AliasFact::SharedBorrow { overlaps: Some(overlap), freeze: true }` to
-  `initial_state`. A later write through a separate pointer contributes an
-  `AccessEvent` with `AccessKind::Write` and its own guard and overlap predicate.
-  The host can keep both overlap predicates symbolic.
-  Use `AliasFact::Source` for the permission granted by a source reference.
-  A shared source cannot grant exclusive access. If the host cannot
-  establish the source permission or justify an escape through a caller
-  obligation, it marks the evidence incomplete. Both shared and exclusive
-  requests remain unresolved unless another fact or event proves a conflict.
+  For example, creating `&mut *p` while an overlapping shared `&u32` remains
+  live already conflicts, even without any later access.
 
-  Use `AliasFact::Independent` for an independent permission with a guard
-  and an overlap predicate. A retained read-only permission is shared.
-  A live unrelated mutable reference or unrestricted access through a
-  public field gives exclusive access. The host determines which permissions
-  are available through fields and methods.
+  ```rust
+  use safety_tags::spec::{Access, AccessEvent, Alias, AliasKind, AliasState, LiveAlias};
 
-  For a live shared reference use `SharedBorrow` with the pointee's `Freeze`
-  status. For a reborrow from an exclusive reference use `Parent` with
-  the parent's inactivity and a containment predicate. Use `None` for
-  missing bounds. A derived borrow within an inactive parent is allowed.
-  Insufficient evidence leaves the overlapping case unresolved.
-  Each `AccessEvent` carries an independent access, a path and liveness
-  guard, and an overlap predicate. Exclude accesses authorized by the view.
+  let state = AliasState {
+      source: Some(Access::Exclusive),
+      aliases: vec![LiveAlias {
+          kind: AliasKind::Shared { freeze: true },
+          guard: true,
+          overlaps: Some(true),
+      }],
+  };
+  let events = [AccessEvent::Borrow(Access::Exclusive)];
+  let result = Alias::check(state, events);
+  assert!(result.conflict.resolve(std::convert::identity));
+  ```
+
+  `AliasState::source` records the most restrictive permission granted by
+  source references. A shared source cannot grant exclusive access. Use
+  `None` when no source reference applies. The host marks missing evidence
+  separately, including an escape without a delegated caller obligation.
+
+  Each `LiveAlias` has a guard and an optional overlap predicate. Use
+  `AliasKind::ReadOnly` for retained read-only access, `Shared` for a
+  live shared reference with its pointee's `Freeze` status, and `Exclusive`
+  for independent exclusive access. Use `Parent` for a reborrow from an
+  exclusive reference. A derived borrow within an inactive parent is
+  allowed. Missing bounds leave potential conflicts unresolved.
+
+  Append `AccessEvent::Access { kind, guard, overlaps }` for each independent
+  access while the view is live. Exclude accesses authorized by the view.
   Shared views allow independent reads and privately retained aliases.
 
-  All four checks return `AliasConstraints`. Checks combine guards and
+  All three checks return `AliasConstraints`. Checks combine guards and
   overlaps with the host type's boolean operators. Each `AliasCondition`
   holds a literal or one host predicate. Use `resolve(std::convert::identity)`
   for Rust booleans or `resolve(Bool::from_bool)` for Z3. The host supplies
@@ -874,7 +882,7 @@ evidence only for the same forward byte range.
   `unknown` under the same constraints. Establish safety only when both
   are infeasible and exploration is complete. A solver timeout leaves
   the result unresolved.
-  For `ManuallyDrop::drop`, pass one ordered path to `Alias::check_drop(events)`.
+  For `ManuallyDrop::drop`, follow `AccessEvent::Drop` with one ordered path.
   A read or another drop before full replacement conflicts. Use
   `AccessKind::Reinitialize` only for whole-value replacement. A partial
   write does not restore the value. A later drop starts a new check.
@@ -887,8 +895,7 @@ evidence only for the same forward byte range.
   as the result. For non-`Copy` values, an unknown or larger count leaves
   the check unresolved. The verifier handles any delegation
   of the source hazard to the caller before invoking either check.
-  For ownership reconstruction, use `Alias::check_accesses` with
-  `Access::Exclusive`. Pass overlapping pre-existing views as initial state. Record later raw
+  For ownership reconstruction, pass overlapping pre-existing views as initial state. Record later raw
   accesses and escapes through the old pointer. Stop tracking that pointer
   when the owner hands its allocation back without dropping it.
 

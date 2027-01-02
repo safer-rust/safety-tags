@@ -48,7 +48,8 @@ mod write_access;
 
 pub use crate::logic::Contains;
 pub use alias::{
-    Access, AccessEvent, AccessKind, AliasCondition, AliasConstraints, AliasFact, ReadEvent,
+    Access, AccessEvent, AccessKind, AliasCondition, AliasConstraints, AliasKind, AliasState,
+    LiveAlias, ReadEvent,
 };
 pub use alive::{AliveLifetimeEvidence, AliveStorageEvidence, StorageEvidence};
 pub use allocated::AllocatedEvidence;
@@ -82,8 +83,7 @@ define_properties! {
     /// Aliasing hazard originating at `p`. Select the check by the operation on `p`.
     /// For a new borrow, compare each live reference and track later conflicting accesses.
     Alias(p: Target): Hazard => [
-        Alias::check_accesses,
-        Alias::check_drop,
+        Alias::check,
         Alias::check_read,
         Alias::check_copy,
     ];

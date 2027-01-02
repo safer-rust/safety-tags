@@ -9,25 +9,41 @@ pub enum Access {
     Exclusive,
 }
 
-/// One fact about the storage at the checkpoint. Predicates may be symbolic.
-/// Missing byte bounds leave overlap unresolved.
+/// Permissions and live aliases just before the first event.
 #[derive(Clone, Debug)]
-pub enum AliasFact<B> {
-    /// Permission carried by the reference from which the view originates.
-    Source(Access),
-    /// A competing permission active under `guard`. Shared access here
-    /// means read-only access. Use `SharedBorrow` for a Rust reference.
-    Independent {
-        access: Access,
-        guard: B,
-        overlaps: Option<B>,
-    },
-    /// A live shared reference may allow interior mutation unless its
-    /// pointee implements `Freeze`.
-    SharedBorrow { overlaps: Option<B>, freeze: bool },
-    /// A live exclusive reference from which the new view derives.
+pub struct AliasState<B> {
+    /// Most restrictive source permission, if a reference supplies one.
+    pub source: Option<Access>,
+    pub aliases: Vec<LiveAlias<B>>,
+}
+
+impl<B> Default for AliasState<B> {
+    fn default() -> Self {
+        Self {
+            source: None,
+            aliases: Vec::new(),
+        }
+    }
+}
+
+/// An alias active under `guard`. Missing byte bounds leave overlap unresolved.
+#[derive(Clone, Debug)]
+pub struct LiveAlias<B> {
+    pub kind: AliasKind<B>,
+    pub guard: B,
+    pub overlaps: Option<B>,
+}
+
+#[derive(Clone, Debug)]
+pub enum AliasKind<B> {
+    /// A retained read-only permission.
+    ReadOnly,
+    /// A shared reference whose pointee may allow interior mutation.
+    Shared { freeze: bool },
+    /// An independent exclusive permission.
+    Exclusive,
+    /// The exclusive reference from which the new view derives.
     Parent {
-        overlaps: Option<B>,
         /// The parent remains unused during the new borrow.
         inactive: bool,
         /// Whether the new byte range lies entirely inside the parent's range.
@@ -95,14 +111,19 @@ pub enum AccessKind {
     Escape,
 }
 
-/// One observation from exploration. Both predicates can be symbolic.
+/// Start a trace with one borrow or manual drop, followed by accesses.
 #[derive(Clone, Debug)]
-pub struct AccessEvent<B> {
-    pub kind: AccessKind,
-    /// Path condition under which the access occurs while the view is live.
-    pub guard: B,
-    /// The access affects the borrowed bytes or their backing storage.
-    pub overlaps: B,
+pub enum AccessEvent<B> {
+    /// Use exclusive access for ownership reconstruction.
+    Borrow(Access),
+    Drop,
+    Access {
+        kind: AccessKind,
+        /// Path and liveness condition for this access.
+        guard: B,
+        /// The access affects the same bytes or backing storage.
+        overlaps: B,
+    },
 }
 
 /// Observations about the original storage and the value produced by one read.
@@ -117,98 +138,89 @@ pub enum ReadEvent {
 }
 
 impl Alias {
-    /// Check a new borrow or ownership transfer against existing aliases and later accesses.
+    /// Check one borrow or manual drop against the state at the checkpoint
+    /// and later accesses. A borrow excludes accesses authorized by the
+    /// new view itself. After a drop, supply one path in execution order.
+    /// Only whole-value reinitialization permits subsequent use.
     ///
-    /// * `current` is the permission requested now. Use [`Access::Shared`] for
-    ///   `&T` and [`Access::Exclusive`] for `&mut T` or a reconstructed owner.
-    /// * `initial_state` contains the source permission and other alias facts
-    ///   at this checkpoint. A conflict can exist even with no later accesses.
-    /// * `future_accesses` contains independent accesses while the new view is
-    ///   live. Exclude accesses authorized by the new view itself.
-    ///
-    /// Solve [`AliasConstraints::conflict`] first, then [`AliasConstraints::unknown`]
-    /// under the same path conditions.
-    pub fn check_accesses<B>(
-        current: Access,
-        initial_state: impl IntoIterator<Item = AliasFact<B>>,
-        future_accesses: impl IntoIterator<Item = AccessEvent<B>>,
+    /// Missing or misplaced checkpoint events leave the check unresolved.
+    pub fn check<B>(
+        state: AliasState<B>,
+        events: impl IntoIterator<Item = AccessEvent<B>>,
     ) -> AliasConstraints<B>
-    where
-        B: BitAnd<Output = B> + BitOr<Output = B> + Not<Output = B>,
-    {
-        let mut conflict = Constant(false);
-        let mut unknown = Constant(false);
-        for fact in initial_state {
-            let (guard, overlap, incompatible) = match fact {
-                AliasFact::Source(Access::Exclusive) => continue,
-                AliasFact::Source(Access::Shared) if current == Access::Shared => continue,
-                AliasFact::Source(Access::Shared) => {
-                    conflict = Constant(true);
-                    continue;
-                }
-                AliasFact::Independent {
-                    access,
-                    guard,
-                    overlaps,
-                } => {
-                    if current == Access::Shared && access == Access::Shared {
-                        continue;
-                    }
-                    (Predicate(guard), overlaps, true)
-                }
-                AliasFact::SharedBorrow { overlaps, freeze } => {
-                    if current == Access::Shared {
-                        continue;
-                    }
-                    (Constant(true), overlaps, freeze)
-                }
-                AliasFact::Parent {
-                    overlaps,
-                    inactive,
-                    within_parent,
-                } => {
-                    let guard = match within_parent {
-                        Some(within) if inactive => Predicate(!within),
-                        _ => Constant(true),
-                    };
-                    (guard, overlaps, false)
-                }
-            };
-            match overlap {
-                Some(overlap) if incompatible => conflict = conflict.or(guard.and(overlap)),
-                Some(overlap) => unknown = unknown.or(guard.and(overlap)),
-                None => unknown = unknown.or(guard),
-            }
-        }
-        for event in future_accesses {
-            if current != Access::Shared || event.kind != AccessKind::Read {
-                conflict = conflict.or(Predicate(event.guard & event.overlaps));
-            }
-        }
-        AliasConstraints { conflict, unknown }
-    }
-
-    /// After a manual drop, accesses must wait for whole-value reinitialization.
-    /// Supply events in execution order on one path, including any read of the
-    /// old value before the assignment that replaces it.
-    pub fn check_drop<B>(events: impl IntoIterator<Item = AccessEvent<B>>) -> AliasConstraints<B>
     where
         B: Clone + BitAnd<Output = B> + BitOr<Output = B> + Not<Output = B>,
     {
-        let mut dropped = Constant(true);
+        let mut events = events.into_iter();
         let mut conflict = Constant(false);
-        for event in events {
-            let active = event.guard & event.overlaps;
-            if event.kind == AccessKind::Reinitialize {
-                dropped = dropped.and(!active);
-            } else {
-                conflict = conflict.or(dropped.clone().and(active));
+        let mut unknown = Constant(false);
+        let current = match events.next() {
+            Some(AccessEvent::Borrow(access)) => Some(access),
+            Some(AccessEvent::Drop) => None,
+            _ => {
+                return AliasConstraints {
+                    conflict,
+                    unknown: Constant(true),
+                };
+            }
+        };
+
+        if let Some(access) = current {
+            if access == Access::Exclusive && state.source == Some(Access::Shared) {
+                conflict = Constant(true);
+            }
+            for LiveAlias {
+                kind,
+                guard,
+                overlaps,
+            } in state.aliases
+            {
+                let mut active = Predicate(guard);
+                let incompatible = match kind {
+                    AliasKind::ReadOnly | AliasKind::Shared { .. } if access == Access::Shared => {
+                        continue;
+                    }
+                    AliasKind::ReadOnly | AliasKind::Exclusive => true,
+                    AliasKind::Shared { freeze } => freeze,
+                    AliasKind::Parent {
+                        inactive,
+                        within_parent,
+                    } => {
+                        if let (true, Some(within)) = (inactive, within_parent) {
+                            active = active.and(!within);
+                        }
+                        false
+                    }
+                };
+                match overlaps {
+                    Some(overlap) if incompatible => conflict = conflict.or(active.and(overlap)),
+                    Some(overlap) => unknown = unknown.or(active.and(overlap)),
+                    None => unknown = unknown.or(active),
+                }
             }
         }
-        AliasConstraints {
-            conflict,
-            unknown: Constant(false),
+
+        let mut dropped = Constant(true);
+        for event in events {
+            let AccessEvent::Access {
+                kind,
+                guard,
+                overlaps,
+            } = event
+            else {
+                unknown = Constant(true);
+                break;
+            };
+            match current {
+                Some(Access::Shared) if kind == AccessKind::Read => continue,
+                Some(_) => conflict = conflict.or(Predicate(guard & overlaps)),
+                None if kind == AccessKind::Reinitialize => {
+                    dropped = dropped.and(!(guard & overlaps))
+                }
+                None => conflict = conflict.or(dropped.clone().and(guard & overlaps)),
+            }
         }
+        AliasConstraints { conflict, unknown }
     }
 
     /// Each path supplies its guard and the observations about the source
