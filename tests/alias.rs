@@ -1,6 +1,4 @@
-use safety_tags::spec::{
-    Access, Alias, AliasResult, BorrowFacts, ReadEffect, ReferenceView, TransferEffect,
-};
+use safety_tags::spec::{Access, Alias, AliasResult, BorrowRelation, ReadEffect, TransferEffect};
 
 #[test]
 fn copies_require_an_accepted_hazard_or_copy_type() {
@@ -44,58 +42,25 @@ fn ownership_transfer_distinguishes_isolation_from_missing_evidence() {
     assert_eq!(check(TransferEffect::Unknown), Unknown);
 }
 
-fn view(access: Access) -> ReferenceView<u8> {
-    ReferenceView { root: 1, access }
-}
-
-fn unused_facts() -> BorrowFacts<'static> {
-    BorrowFacts {
-        overlaps: &|| unreachable!(),
-        pointee_freeze: &|| unreachable!(),
-        forwarded: false,
-        derived_from_live: &|| unreachable!(),
-        inactive_parent: &|| unreachable!(),
-        within_parent: &|| unreachable!(),
-    }
-}
-
 #[test]
-fn unrelated_or_shared_views_skip_overlap_queries() {
-    use Access::{Exclusive, Shared};
-    for new in [Shared, Exclusive] {
-        for live in [Shared, Exclusive] {
-            let other = ReferenceView {
-                root: 2,
-                access: live,
-            };
-            assert_eq!(
-                Alias::check_borrow(view(new), other, unused_facts()),
-                AliasResult::NoConflict
-            );
-        }
-    }
+fn shared_views_need_no_overlap_evidence() {
+    use Access::Shared;
     assert_eq!(
-        Alias::check_borrow(view(Shared), view(Shared), unused_facts()),
+        Alias::check_borrow(Shared, Shared, None, true, BorrowRelation::Unknown),
         AliasResult::NoConflict
     );
 }
 
 #[test]
-fn disjoint_views_skip_borrow_queries() {
+fn disjoint_views_do_not_conflict() {
     use Access::{Exclusive, Shared};
-    for (new, live) in [
-        (Shared, Exclusive),
-        (Exclusive, Shared),
-        (Exclusive, Exclusive),
-    ] {
-        let facts = BorrowFacts {
-            overlaps: &|| Some(false),
-            ..unused_facts()
-        };
-        assert_eq!(
-            Alias::check_borrow(view(new), view(live), facts),
-            AliasResult::NoConflict
-        );
+    for new in [Shared, Exclusive] {
+        for live in [Shared, Exclusive] {
+            assert_eq!(
+                Alias::check_borrow(new, live, Some(false), true, BorrowRelation::Independent),
+                AliasResult::NoConflict
+            );
+        }
     }
 }
 
@@ -109,13 +74,8 @@ fn exclusive_access_over_a_shared_view_requires_freeze_to_report_conflict() {
         (None, true, Unknown),
         (None, false, Unknown),
     ] {
-        let facts = BorrowFacts {
-            overlaps: &|| overlap,
-            pointee_freeze: &|| freeze,
-            ..unused_facts()
-        };
         assert_eq!(
-            Alias::check_borrow(view(Exclusive), view(Shared), facts),
+            Alias::check_borrow(Exclusive, Shared, overlap, freeze, BorrowRelation::Unknown),
             expected
         );
     }
@@ -127,56 +87,11 @@ fn exclusive_parent_requires_a_proven_reborrow_for_either_child_access() {
     use AliasResult::{Conflict, NoConflict, Unknown};
     for new in [Shared, Exclusive] {
         for overlap in [Some(true), None] {
-            let check = |facts| Alias::check_borrow(view(new), view(Exclusive), facts);
+            let check = |relation| Alias::check_borrow(new, Exclusive, overlap, false, relation);
             let incompatible = if overlap.is_some() { Conflict } else { Unknown };
-            let overlaps = || overlap;
-            let base = || BorrowFacts {
-                overlaps: &overlaps,
-                ..unused_facts()
-            };
-            assert_eq!(
-                check(BorrowFacts {
-                    forwarded: true,
-                    ..base()
-                }),
-                incompatible
-            );
-            assert_eq!(
-                check(BorrowFacts {
-                    derived_from_live: &|| false,
-                    ..base()
-                }),
-                incompatible
-            );
-            let derived = || BorrowFacts {
-                derived_from_live: &|| true,
-                ..base()
-            };
-            assert_eq!(
-                check(BorrowFacts {
-                    inactive_parent: &|| false,
-                    ..derived()
-                }),
-                Unknown
-            );
-            let inactive = || BorrowFacts {
-                inactive_parent: &|| true,
-                ..derived()
-            };
-            assert_eq!(
-                check(BorrowFacts {
-                    within_parent: &|| false,
-                    ..inactive()
-                }),
-                Unknown
-            );
-            assert_eq!(
-                check(BorrowFacts {
-                    within_parent: &|| true,
-                    ..inactive()
-                }),
-                NoConflict
-            );
+            assert_eq!(check(BorrowRelation::Independent), incompatible);
+            assert_eq!(check(BorrowRelation::Unknown), Unknown);
+            assert_eq!(check(BorrowRelation::ValidReborrow), NoConflict);
         }
     }
 }

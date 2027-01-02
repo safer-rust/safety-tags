@@ -47,7 +47,7 @@ mod valid_transmute;
 mod write_access;
 
 pub use crate::logic::Contains;
-pub use alias::{Access, AliasResult, BorrowFacts, ReadEffect, ReferenceView, TransferEffect};
+pub use alias::{Access, AliasResult, BorrowRelation, ReadEffect, TransferEffect};
 pub use alive::{AliveLifetimeEvidence, AliveStorageEvidence, StorageEvidence};
 pub use allocated::AllocatedEvidence;
 pub use helpers::EvidenceBool;

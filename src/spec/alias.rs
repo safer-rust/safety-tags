@@ -15,27 +15,16 @@ pub enum Access {
     Exclusive,
 }
 
-/// A reference under comparison. The root identifies its backing allocation.
+/// How the new borrow relates to an existing exclusive borrow.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct ReferenceView<A> {
-    pub root: A,
-    pub access: Access,
-}
-
-/// Facts about one pair of references. Queries run only when needed.
-pub struct BorrowFacts<'a> {
-    /// Whether the byte ranges can overlap under the current path constraints.
-    pub overlaps: &'a dyn Fn() -> Option<bool>,
-    /// Whether the live reference's pointee implements `Freeze`.
-    pub pointee_freeze: &'a dyn Fn() -> bool,
-    /// Whether the new reference comes directly from an unchanged raw input.
-    pub forwarded: bool,
-    /// Whether the new reference's allocation derives from the live one.
-    pub derived_from_live: &'a dyn Fn() -> bool,
-    /// Whether the live reference is an inactive parent of the new borrow.
-    pub inactive_parent: &'a dyn Fn() -> bool,
-    /// Whether the new byte range is proven to lie inside the live range.
-    pub within_parent: &'a dyn Fn() -> bool,
+pub enum BorrowRelation {
+    /// The new borrow does not derive from the live borrow.
+    Independent,
+    /// The new borrow derives from the live borrow, its range lies inside
+    /// the parent's range, and the parent is inactive during the reborrow.
+    ValidReborrow,
+    /// The verifier cannot establish either relationship.
+    Unknown,
 }
 
 /// What happens to a value read from a source that cannot freely be copied.
@@ -63,43 +52,34 @@ pub enum TransferEffect {
 impl Alias {
     // Reference aliasing
 
-    /// Checked when a new reference is created, once per live reference.
-    /// A conflict requires both feasible overlap and incompatible borrows.
-    /// `NoConflict` covers this pair only. The verifier must also account for
-    /// later accesses while the new reference is live.
-    pub fn check_borrow<A: Eq>(
-        new: ReferenceView<A>,
-        live: ReferenceView<A>,
-        facts: BorrowFacts<'_>,
+    /// Compare a new reference with one live reference at creation.
+    /// `overlaps` is `Some(true)` for feasible byte overlap, `Some(false)` for
+    /// disjoint ranges or distinct allocations, and `None` if undecided.
+    /// For a shared live reference only `pointee_freeze` matters, and for an
+    /// exclusive one only `relation` matters. Check later accesses separately.
+    pub fn check_borrow(
+        new: Access,
+        live: Access,
+        overlaps: Option<bool>,
+        pointee_freeze: bool,
+        relation: BorrowRelation,
     ) -> AliasResult {
-        if new.root != live.root || (new.access == Access::Shared && live.access == Access::Shared)
-        {
+        if overlaps == Some(false) || (new == Access::Shared && live == Access::Shared) {
             return AliasResult::NoConflict;
         }
-        let overlap = (facts.overlaps)();
-        if overlap == Some(false) {
-            return AliasResult::NoConflict;
-        }
-
-        let incompatible = match live.access {
-            // Interior mutability alone does not establish exclusive access.
-            Access::Shared => (facts.pointee_freeze)(),
-            // An unchanged raw input predates every local borrow.
-            Access::Exclusive => facts.forwarded || !(facts.derived_from_live)(),
+        let incompatible = match live {
+            Access::Shared => pointee_freeze,
+            Access::Exclusive => match relation {
+                BorrowRelation::ValidReborrow => return AliasResult::NoConflict,
+                BorrowRelation::Independent => true,
+                BorrowRelation::Unknown => false,
+            },
         };
-        if incompatible {
-            return match overlap {
-                Some(true) => AliasResult::Conflict,
-                _ => AliasResult::Unknown,
-            };
+        if incompatible && overlaps == Some(true) {
+            AliasResult::Conflict
+        } else {
+            AliasResult::Unknown
         }
-
-        // Only an exclusive parent can justify a reborrow here.
-        if live.access == Access::Exclusive && (facts.inactive_parent)() && (facts.within_parent)()
-        {
-            return AliasResult::NoConflict;
-        }
-        AliasResult::Unknown
     }
 
     // Ownership duplication and transfer

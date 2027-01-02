@@ -666,9 +666,9 @@ live allocations its final callback supplies `(Ownership, competing_owner)`.
 A competing owner overrides a declaration. Without a competing owner or
 evidence of ownership, the result is `None`.
 
-A Rust method can query a solver through a callback. For example, RAPx
-supplies the overlap check to `Alias::check_borrow`, which combines the result
-with borrow evidence.
+RAPx skips overlap queries for different allocations and pairs of shared
+references. For the remaining pairs it passes the overlap result directly
+to `Alias::check_borrow`.
 
 ## Initialization, type evidence and disjointness
 
@@ -831,11 +831,19 @@ evidence only for the same forward byte range.
   and value reads. For example, use
   `Alias(src)` for `dst.copy_from(src, count)` and `Alias(self)` for
   `self.copy_to(dst, count)`. RAPx uses the operation and live references
-  to check the hazard. [`Alias::check_borrow`](../src/spec/alias.rs) compares the new
-  [`ReferenceView`](../src/spec/alias.rs) with each live view. Different
-  allocations, two shared views, disjoint ranges, and proven compatible
-  reborrows yield `AliasResult::NoConflict`. An incompatible pair that
-  can overlap yields `Conflict`. Insufficient evidence yields `Unknown`.
+  to check the hazard. Call [`Alias::check_borrow`](../src/spec/alias.rs) once
+  per live reference, passing the new access first and the live access second.
+  Set `overlaps` to `Some(false)` for distinct allocations or disjoint byte
+  ranges, `Some(true)` for feasible overlap, and `None` when undecided.
+  Disjoint ranges and two shared accesses yield `NoConflict`.
+  For a live shared reference, pass whether its pointee implements `Freeze`.
+  For a live exclusive reference, pass `BorrowRelation::Independent` only
+  when the new borrow is known to be independent. Use `ValidReborrow` only
+  when the new borrow derives from the inactive parent and stays within its
+  range. Otherwise pass `BorrowRelation::Unknown`.
+  A valid reborrow yields `NoConflict` even if overlap is undecided.
+  An incompatible pair with feasible overlap yields `Conflict`.
+  Insufficient evidence yields `Unknown`.
   A conflict takes precedence over an unknown result for another pair.
   The verifier must also check for conflicting accesses while the new reference
   is live. If it cannot identify the operation or establish that the required
