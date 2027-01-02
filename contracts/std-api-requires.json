@@ -513,6 +513,9 @@
   "core::mem::transmute": [
     { "tag": "ValidTransmute", "args": ["Src", "Dst"] }
   ],
+  "core::mem::transmute_neo": [
+    { "tag": "ValidTransmute", "args": ["Src", "Dst"] }
+  ],
   "std::mem::transmute": [
     { "tag": "ValidTransmute", "args": ["Src", "Dst"] }
   ],

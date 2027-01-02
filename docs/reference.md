@@ -734,7 +734,8 @@ by RAPx. [src/logic/layout.rs](../src/logic/layout.rs) defines the representatio
 single `T` to be valid for `U`. For example,
 every valid `bool` fits in a `u8`, while a `u8` can contain an invalid `bool`.
 Unknown layouts and unsupported representations can leave the result
-undecided. Identity conversions need no concrete layout.
+undecided. Identity conversions need no concrete layout. A `MaybeUninit<U>`
+value that holds a valid `U` can also be converted to `U`.
 
 `SubsliceTransmute::<[T], [U]>()` checks the validity of chunks of `size_of::<U>()`
 bytes from a source slice. The element sizes may differ. For example,
