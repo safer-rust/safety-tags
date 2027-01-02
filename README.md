@@ -92,6 +92,13 @@ requested type to `args.t`. The verifier resolves both before checking alignment
 See the [reference](docs/reference.md#checking-a-property) for dynamic dispatch
 and overloaded tags.
 
+### Migrating from 0.12.9
+
+Replace `ReferenceView` and `BorrowFacts` with direct arguments to
+`Alias::check_borrow(new, live, overlaps, pointee_freeze, relation)`.
+Use `BorrowRelation::Unknown` when the relationship is unresolved.
+See the [borrow rules](docs/reference.md#lifetime-and-ownership-rules) for the evidence required.
+
 ### Migrating from 0.12.8
 
 Write lifetime arguments as `Alive::<'a>(p)`, `Alive::<'a>(p, n)` or `Pinned::<'a>(p)`.
